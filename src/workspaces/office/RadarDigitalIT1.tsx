@@ -7,7 +7,7 @@ import {
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { clienteServidor } from '../../store/clienteSupabase';
-import { enlacesBusquedaRadar, negociosMuestraRealRadar, negociosPilotoRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
+import { enlacesBusquedaRadar, negociosCampanaRadar, negociosMuestraRealRadar, negociosPilotoRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
 import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
   bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, csvRadar, discrepaExcel, emparejarOSM,
@@ -18,7 +18,7 @@ import {
   type BandejaRadar, type CampoRadar, type EvidenciaRadar, type LugarOSM, type MarcaWikidata,
   type PaginaRadar, type ResultadoAuto, type ResultadosAuto, type ServiciosRadar, type TrabajoRadar, type TrabajosRadar,
 } from '../../domain/radarInvestigacion';
-import { aplicaOverture, aporteOverture, CARGA_OVERTURE, type CapaOverture } from '../../domain/radarOverture';
+import { aplicaOverture, aporteOverture, CARGA_OVERTURE, RELEASE_OVERTURE, type CapaOverture } from '../../domain/radarOverture';
 import '../../styles/radar-digital.css';
 
 type Filtro = 'todos' | BandejaRadar;
@@ -107,14 +107,18 @@ const SERVICIOS = (municipio: string, provincia?: string): ServiciosRadar => ({
   },
 });
 
-export default function RadarDigitalIT1() {
+export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInicial?: 'piloto' | 'muestra' | 'campana' } = {}) {
   const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const [modo, setModo] = useState<'piloto' | 'muestra'>('piloto');
-  // Se seleccionan establecimientos de la campaña CARGADA por el usuario: ningún CSV ni datos ficticios.
-  const negocios = useMemo(() => !campana ? [] : modo === 'piloto'
-    ? negociosPilotoRadar(db, campana.id) : negociosMuestraRealRadar(db, campana.id, 50),
-  [db, campana?.id, modo]);
+  const [modo, setModo] = useState<'piloto' | 'muestra' | 'campana'>(modoInicial);
+  const [itinerario, setItinerario] = useState('');
+  const todos = useMemo(() => campana ? negociosCampanaRadar(db, campana.id) : [], [db, campana?.id]);
+  const itinerarios = useMemo(() => [...new Set(todos.map((n) => n.itinerario ?? 'Sin itinerario'))]
+    .sort((a,b) => a.localeCompare(b, 'es', { numeric: true })), [todos]);
+  const negocios = useMemo(() => !campana ? [] : modo === 'piloto' ? negociosPilotoRadar(db, campana.id)
+    : modo === 'muestra' ? negociosMuestraRealRadar(db, campana.id, 50)
+    : todos.filter((n) => !itinerario || n.itinerario === itinerario),
+  [db, campana?.id, modo, todos, itinerario]);
   const municipio = (campana && db.municipios[campana.municipioId]?.nombre) || 'Medina del Campo';
   const provincia = (campana && db.municipios[campana.municipioId]?.provincia) || undefined;
   const [trabajos, setTrabajos] = useState<TrabajosRadar>(() => campana ? leerTrabajos(campana.id) : {});
@@ -129,6 +133,8 @@ export default function RadarDigitalIT1() {
   const [pegado, setPegado] = useState('');
   // Caché de la capa de Overture: se descarga una vez por visita (y la cachea el navegador).
   const capaOverture = useRef<Promise<CapaOverture> | null>(null);
+  const pararBarrido = useRef(false);
+  const ejecutandoBarrido = useRef(false);
   const conOverture = aplicaOverture(municipio);
   const importar = useRef<HTMLInputElement>(null);
   const zonaFoco = useRef<HTMLElement>(null);
@@ -157,10 +163,57 @@ export default function RadarDigitalIT1() {
   const visibles = useMemo(() => (filtro === 'todos'
     ? [...filas].sort((a, b) => ORDEN_BANDEJA.indexOf(a.bandeja) - ORDEN_BANDEJA.indexOf(b.bandeja) || a.i - b.i)
     : filas.filter((f) => f.bandeja === filtro)), [filas, filtro]);
-  const actual = filas.find((f) => f.n.id === seleccionId) ?? visibles[0] ?? filas[0];
+  const actual = visibles.find((f) => f.n.id === seleccionId) ?? visibles[0];
   // Resultados vigentes sin Overture se COMPLETAN (sin repetir OSM ni webs ya analizadas).
   const faltaOverture = (n: NegocioPiloto) => conOverture && !!resultados[n.id] && resultadoVigente(resultados[n.id], n) && !resultados[n.id].overture;
-  const porInvestigar = negocios.filter((n) => !resultadoVigente(resultados[n.id], n) || faltaOverture(n));
+  const porInvestigar = negocios.filter((n) => modo === 'campana'
+    ? conOverture && resultadoDe(n)?.overture !== `Overture ${RELEASE_OVERTURE}`
+    : !resultadoVigente(resultados[n.id], n) || faltaOverture(n));
+  const sinFuentesExternas = 'Fuentes externas no consultadas — barrido local de Overture';
+  // El barrido municipal no envía búsquedas masivas a Nominatim ni a webs.
+  // Se conserva cualquier resultado previo del mismo negocio; cada lote persiste inmediatamente.
+  const barrerOverture = async (lista: NegocioPiloto[]) => {
+    if (!campana || progreso || ejecutandoBarrido.current || !lista.length || !conOverture) return;
+    ejecutandoBarrido.current = true;
+    pararBarrido.current = false;
+    setMensaje(''); setAvisos([]); setProgreso({ hechos: 0, total: lista.length });
+    let hechos = 0;
+    try {
+      capaOverture.current ??= CARGA_OVERTURE.descargar();
+      const capa = await capaOverture.current;
+      for (let inicio = 0; inicio < lista.length && !pararBarrido.current; inicio += 25) {
+        const lote = lista.slice(inicio, inicio + 25);
+        const nuevos: ResultadosAuto = {};
+        for (const n of lote) {
+          const a = aporteOverture(n, capa);
+          const anterior = resultadoDe(n);
+          const r = sanearResultado({
+            huella: huellaNegocio(n), fecha: anterior?.fecha ?? new Date().toISOString(),
+            overture: a.fuente,
+            evidencias: unirEvidencias([...(anterior?.evidencias ?? []), ...a.evidencias]),
+            avisos: [...new Set([...(anterior?.avisos ?? []), ...a.avisos])].slice(0,8),
+            ...(a.categoria || anterior?.categoria ? { categoria: a.categoria ?? anterior?.categoria } : {}),
+            ...(anterior ? { incompleto: anterior.incompleto, analizadas: anterior.analizadas }
+              : { incompleto: [sinFuentesExternas] }),
+          });
+          if (r) nuevos[n.id] = r;
+        }
+        setResultados((prev) => {
+          const sig = { ...prev, ...nuevos };
+          if (!guardarResultadosAuto(campana.id, sig)) setErrorGuardado(true);
+          return sig;
+        });
+        hechos += lote.length;
+        setProgreso({ hechos, total: lista.length });
+        await new Promise<void>((resolver) => setTimeout(resolver, 0));
+      }
+      setMensaje(`${pararBarrido.current ? 'Barrido pausado' : 'Barrido de Overture terminado'}: ${hechos} de ${lista.length} registros. Las demás fuentes se pueden completar por establecimiento.`);
+    } catch (e) {
+      capaOverture.current = null;
+      setAvisos([`Overture Maps — ${e instanceof Error ? e.message : 'no disponible'}`]);
+      setMensaje('No se pudo completar el barrido. Los resultados guardados se conservan.');
+    } finally { ejecutandoBarrido.current = false; setProgreso(null); }
+  };
 
   const actualizar = useCallback((id: string, cambio: (t: TrabajoRadar) => TrabajoRadar) => {
     setTrabajos((prev) => {
@@ -251,10 +304,10 @@ export default function RadarDigitalIT1() {
             const anterior = prev[n!.id];
             // Al aportar una web nueva, acumular sus evidencias sin perder las obtenidas antes;
             // reanalizar la URL incluso si ya constaba en la caché.
-            const conservar = soloWeb && anterior?.huella === r.huella;
-            const incompleto = conservar
+            const conservar = anterior?.huella === r.huella;
+            const incompleto = conservar && soloWeb
               ? [...new Set([...(anterior.incompleto ?? []).filter((x) =>
-                  esFalloOSM(x) || x.startsWith('Wikidata')), ...(r.incompleto ?? [])])]
+                  esFalloOSM(x) || x.startsWith('Wikidata') || x === sinFuentesExternas), ...(r.incompleto ?? [])])]
               : r.incompleto ?? [];
             const resultado = conservar ? {
               ...r,
@@ -268,7 +321,7 @@ export default function RadarDigitalIT1() {
               ...(incompleto.length ? { incompleto } : {}),
             } : r;
             const sig = { ...prev, [n!.id]: resultado };
-            guardarResultadosAuto(campana.id, sig);
+            if (!guardarResultadosAuto(campana.id, sig)) setErrorGuardado(true);
             return sig;
           });
         } catch (e) {
@@ -285,7 +338,7 @@ export default function RadarDigitalIT1() {
 
   const guardarResultado = (id: string, r: ResultadoAuto | null) => {
     if (!campana || !r) return;
-    setResultados((prev) => { const sig = { ...prev, [id]: r }; guardarResultadosAuto(campana.id, sig); return sig; });
+    setResultados((prev) => { const sig = { ...prev, [id]: r }; if (!guardarResultadosAuto(campana.id, sig)) setErrorGuardado(true); return sig; });
   };
   /** Solo OpenStreetMap: no repite webs ni Wikidata ya obtenidos ni toca las decisiones. */
   const reintentarOSM = async (n: NegocioPiloto, r: ResultadoAuto) => {
@@ -449,14 +502,14 @@ export default function RadarDigitalIT1() {
   if (!campana || campana.anio !== 2026 || !fuente?.soloLectura)
     return <main className="pagina"><p>El Radar Digital solo está disponible en la Oficina real de 2026.</p></main>;
 
-  const exportarCSV = () => descargar('ulit-radar-digital-it1.csv', csvRadar(negocios, trabajos), 'text/csv;charset=utf-8');
-  const exportarCopia = () => descargar('ulit-radar-digital-it1-copia.json', JSON.stringify({
-    formato: 'ulit-radar-trabajo-v2', campanaId: campana.id, exportado: new Date().toISOString(), medicion: medida, trabajos,
+  const exportarCSV = () => descargar('ulit-radar-digital.csv', csvRadar(negocios, trabajos), 'text/csv;charset=utf-8');
+  const exportarCopia = () => descargar('ulit-radar-digital-copia.json', JSON.stringify({
+    formato: 'ulit-radar-trabajo-v2', campanaId: campana.id, exportado: new Date().toISOString(), medicion: medida, trabajos, resultados,
   }, null, 2), 'application/json;charset=utf-8');
   const importarCopia = async (archivo: File | undefined) => {
-    if (!archivo || archivo.size > 1_000_000) return setMensaje('Elige una copia JSON del Radar (máximo 1 MB).');
+    if (!archivo || archivo.size > 6_000_000) return setMensaje('Elige una copia JSON del Radar (máximo 6 MB).');
     try {
-      const datos = JSON.parse(await archivo.text()) as { formato?: string; campanaId?: string; trabajos?: unknown };
+      const datos = JSON.parse(await archivo.text()) as { formato?: string; campanaId?: string; trabajos?: unknown; resultados?: unknown };
       if (datos.formato !== 'ulit-radar-trabajo-v2' || datos.campanaId !== campana.id) throw Error('formato');
       const importados = trabajosDesdeTexto(JSON.stringify(datos.trabajos ?? {}));
       setTrabajos((prev) => {
@@ -464,6 +517,22 @@ export default function RadarDigitalIT1() {
         setErrorGuardado(!guardarTrabajos(campana.id, sig));
         return sig;
       });
+      if (datos.resultados && typeof datos.resultados === 'object' && !Array.isArray(datos.resultados)) {
+        const validos: ResultadosAuto = {};
+        for (const [id, r] of Object.entries(datos.resultados).slice(0, 2000)) {
+          if (id.length >= 200) continue;
+          const limpio = sanearResultado(r as ResultadoAuto);
+          if (limpio) validos[id] = limpio;
+        }
+        setResultados((prev) => {
+          const sig = { ...prev };
+          for (const [id, r] of Object.entries(validos)) {
+            if (!sig[id] || Date.parse(r.fecha) > Date.parse(sig[id].fecha)) sig[id] = r;
+          }
+          if (!guardarResultadosAuto(campana.id, sig)) setErrorGuardado(true);
+          return sig;
+        });
+      }
       setMensaje(`Copia importada: ${Object.keys(importados).length} negocios (prevalece lo más reciente).`);
     } catch { setMensaje('La copia no es válida o pertenece a otra campaña.'); }
   };
@@ -488,10 +557,14 @@ export default function RadarDigitalIT1() {
     <header className="radar-cab">
       <Link className="btn s fantasma" to="/oficina"><ArrowLeft size={15}/> Oficina</Link>
       <div className="radar-titulo">
-        <h1><ScanSearch size={24} aria-hidden="true"/> Radar Digital <small>{modo === 'piloto' ? 'IT1 · piloto' : 'Muestra del censo real de 2026'} · {negocios.length} negocios</small></h1>
+        <h1><ScanSearch size={24} aria-hidden="true"/> Radar Digital <small>{modo === 'campana' ? 'Campaña 2026' : modo === 'piloto' ? 'IT1 · piloto' : 'Muestra del censo real de 2026'} · {negocios.length} negocios</small></h1>
         <p className="radar-nota"><ShieldCheck size={14} aria-hidden="true"/>Borrador en este navegador. No modifica el censo ni el Excel; «sin coincidencias» nunca significa «No».</p>
       </div>
       <div className="radar-modos" role="group" aria-label="Alcance de la investigación">
+        <button type="button" className={`btn s${modo === 'campana' ? ' primario' : ''}`}
+          aria-pressed={modo === 'campana'} disabled={!!progreso}
+          onClick={() => { setModo('campana'); setItinerario(''); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
+          Toda la campaña</button>
         <button type="button" className={`btn s${modo === 'piloto' ? ' primario' : ''}`}
           aria-pressed={modo === 'piloto'} disabled={!!progreso}
           onClick={() => { setModo('piloto'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
@@ -501,13 +574,21 @@ export default function RadarDigitalIT1() {
           onClick={() => { setModo('muestra'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
           Muestra real 50</button>
       </div>
+      {modo === 'campana' && <label className="radar-selector-it">
+        Itinerario <select aria-label="Filtrar por itinerario" value={itinerario} disabled={!!progreso}
+          onChange={(e) => { setItinerario(e.target.value); setSeleccionId(null); setFiltro('todos'); }}>
+          <option value="">Todos los itinerarios</option>
+          {itinerarios.map((it) => <option key={it} value={it}>{it}</option>)}
+        </select>
+      </label>}
       <div className="radar-acciones-cab">
         <button type="button" className="btn primario" disabled={!!progreso || !porInvestigar.length}
-          onClick={() => void investigar(porInvestigar)}>
+          onClick={() => modo === 'campana' ? void barrerOverture(porInvestigar) : void investigar(porInvestigar)}>
           {progreso ? <LoaderCircle size={16} className="radar-giro"/> : <ScanSearch size={16}/>}
           {progreso ? `Investigando ${progreso.hechos}/${progreso.total}…`
-            : porInvestigar.length ? `Investigar ${porInvestigar.length} automáticamente` : 'Todo investigado'}
+            : porInvestigar.length ? (modo === 'campana' ? `Investigar ${porInvestigar.length} con Overture` : `Investigar ${porInvestigar.length} automáticamente`) : (modo === 'campana' ? 'Barrido local completado' : 'Todo investigado')}
         </button>
+        {progreso && ejecutandoBarrido.current && <button type="button" className="btn s" onClick={() => { pararBarrido.current = true; }}>Pausar barrido</button>}
         <button type="button" className="btn s" onClick={exportarCSV}><Download size={14}/> CSV</button>
         <button type="button" className="btn s" onClick={exportarCopia} title="Copia para continuar en otro navegador"><Download size={14}/> Guardar copia</button>
         <button type="button" className="btn s" onClick={() => importar.current?.click()}><Upload size={14}/> Importar</button>
@@ -519,17 +600,18 @@ export default function RadarDigitalIT1() {
     {progreso && <div className="radar-barra" role="progressbar" aria-label="Investigación automática"
       aria-valuemin={0} aria-valuemax={progreso.total} aria-valuenow={progreso.hechos}>
       <span style={{ width: `${(progreso.hechos / Math.max(1, progreso.total)) * 100}%` }}/></div>}
+    {modo === 'campana' && <p className="radar-nota">Barrido local por bloques de 25, con guardado de avances. Incluye todos los registros ocupados identificados, sin deduplicar locales. No consulta masivamente Nominatim ni webs. Completa otras fuentes desde cada ficha; <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">política de Nominatim</a>.</p>}
     {modo === 'muestra' && <p className="radar-nota" role="note">Muestra diversa y reproducible de establecimientos ocupados de la campaña 2026, repartida entre itinerarios y actividades, excluyendo los diez iniciales del IT1. No es una muestra estadística. La información se obtiene del censo cargado en esta sesión; las decisiones previas se conservan.</p>}
     <p className="radar-fuentes">
       Fuentes automáticas: {conOverture && <>Overture Maps (versión 2026-11-18.0; <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a>, CDLA-Permissive-2.0 / ODbL según la fuente), </>}OpenStreetMap (Nominatim; datos <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL), Wikidata (marcas)
       {' '}y las webs encontradas. Sin APIs de pago; resultados guardados 30 días.
-      {!progreso && Object.keys(resultados).length > 0 && <button type="button" className="btn-enlace" onClick={() => void investigar(negocios)}>
+      {!progreso && Object.keys(resultados).length > 0 && <button type="button" className="btn-enlace" onClick={() => modo === 'campana' ? void barrerOverture(negocios) : void investigar(negocios)}>
         <RefreshCw size={12} aria-hidden="true"/> Reinvestigar todo</button>}
     </p>
     {avisos.length > 0 && <details className="radar-avisos"><summary>{avisos.length} avisos de la última investigación</summary>
       <ul>{avisos.map((a) => <li key={a}>{a}</li>)}</ul></details>}
 
-    {modo === 'muestra' && <p className="radar-fuentes" role="status" aria-label="Cobertura de la muestra">
+    {modo !== 'piloto' && <p className="radar-fuentes" role="status" aria-label={modo === 'campana' ? 'Cobertura de la campaña' : 'Cobertura de la muestra'}>
       De {negocios.length} establecimientos: {conOvertureDatos} consultados en Overture · {categoriasOverture} con categoría propuesta ·
       {' '}{conWeb} con web propuesta · {conRedes} con alguna red social propuesta. Son candidatos pendientes de comprobación, no datos confirmados.
     </p>}
@@ -540,14 +622,14 @@ export default function RadarDigitalIT1() {
           className={`radar-filtro f-${f}${filtro === f ? ' activo' : ''}`} onClick={() => setFiltro(f)}>
           <b>{n}</b> {f === 'todos' ? 'Todos' : TEXTO_BANDEJA[f]}</button>;
       })}
-      <span className="radar-avance" role="status" aria-label={modo === 'piloto' ? 'Progreso del piloto' : 'Progreso de la muestra'}>{revisados} de {negocios.length} revisados ·
+      <span className="radar-avance" role="status" aria-label={modo === 'campana' ? 'Progreso de la campaña' : modo === 'piloto' ? 'Progreso del piloto' : 'Progreso de la muestra'}>{revisados} de {negocios.length} revisados ·
         {' '}{medida.conPropuesta} de {medida.campos} campos con propuesta automática ({medida.relacionadas} relacionadas) ·
         {' '}correctas {medida.correctas} · incorrectas {medida.incorrectas} · sin revisar {medida.sinRevisar}
         {medida.negociosIncompletos ? ` · ${medida.negociosIncompletos} incompletos` : ''}</span>
     </div>
 
     <div className="radar-disposicion">
-      <nav className="radar-lista" aria-label={modo === 'piloto' ? 'Negocios del piloto' : 'Negocios de la muestra'}>
+      <nav className="radar-lista" aria-label={modo === 'campana' ? 'Negocios de la campaña' : modo === 'piloto' ? 'Negocios del piloto' : 'Negocios de la muestra'}>
         {visibles.map((f) => <button type="button" key={f.n.id} data-id={f.n.id} {...SIN_FOCO}
           className={`radar-fila b-${f.bandeja}${actual?.n.id === f.n.id ? ' activo' : ''}`}
           aria-current={actual?.n.id === f.n.id ? 'true' : undefined} onClick={() => elegir(f.n.id)}>
@@ -574,6 +656,10 @@ export default function RadarDigitalIT1() {
             <button type="button" {...SIN_FOCO} className="btn s icono" aria-label="Negocio siguiente" onClick={() => mover(1)}><ChevronRight size={16}/></button>
           </div>
         </div>
+        {modo === 'campana' && <div className="radar-acciones-fuente">
+          <button type="button" className="btn s" disabled={!!progreso} onClick={() => void investigar([actual.n])}>
+            <ScanSearch size={14}/> Completar otras fuentes de este negocio</button>
+        </div>}
         {!actual.r && <p className="radar-sin-investigar">Aún sin investigar. Pulsa «Investigar» arriba, o busca a mano con los enlaces de cada fila y pega aquí lo que encuentres.</p>}
         {actual.r?.incompleto?.length ? <div className="radar-sin-investigar" role="status" aria-label="Estado de las fuentes">
           <b>Investigación incompleta.</b> No se pudo consultar: {actual.r.incompleto.join(' · ')}. Último intento: {horaCorta(Date.parse(actual.r.fecha))}.
@@ -672,7 +758,7 @@ export default function RadarDigitalIT1() {
         {actual.r?.avisos.length ? <p className="radar-falta">Avisos: {actual.r.avisos.join(' · ')}</p> : null}
       </section> : <p>No hay negocios ocupados disponibles para esta selección.</p>}
     </div>
-    {errorGuardado && <p role="alert" className="radar-error">El navegador impidió guardar el borrador. Exporta una copia antes de cerrar.</p>}
+    {errorGuardado && <p role="alert" className="radar-error">El navegador impidió guardar el borrador o la investigación. Exporta una copia antes de cerrar.</p>}
   </main>;
 }
 
