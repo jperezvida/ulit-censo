@@ -3,7 +3,9 @@ Radar Digital · prueba con Overture Maps (places, esquema 2.0). Sin coste, sin 
 
   1) Extracción por lotes, reutilizable (una vez por versión; no desde funciones de Vercel):
        python3 cruzar.py extraer --release 2026-11-18.0 --salida medina.parquet
-  2) Cruce con los negocios del censo exportados del Radar (CSV «;» con Nombre y Dirección, p. ej. el
+  2) Instantánea compacta para la aplicación (la lee el Radar; sin consultas desde Vercel):
+       python3 cruzar.py exportar --lugares medina.parquet --salida public/data/medina-overture.json
+  3) Cruce con los negocios del censo exportados del Radar (CSV «;» con Nombre y Dirección, p. ej. el
      botón «CSV» del Radar), fuera del repositorio:
        python3 cruzar.py cruzar --lugares medina.parquet --censo piloto.csv --informe informe.json
 
@@ -103,10 +105,44 @@ def cruzar(lugares_parquet, censo_csv, informe, release):
     json.dump({'resumen': resumen, 'resultados': res}, open(informe, 'w'), ensure_ascii=False, indent=1)
     print(json.dumps(resumen, ensure_ascii=False, indent=1))
 
+def exportar(lugares_parquet, salida, release):
+    """Solo lo que usa el Radar. Nada del censo: son lugares públicos de Overture con su procedencia."""
+    import pyarrow.parquet as pq
+    lugares = pq.read_table(lugares_parquet).drop_columns(['geometry']).to_pylist()
+    res = []
+    for l in lugares:
+        nombre = ((l.get('names') or {}).get('primary') or '').strip()
+        if not nombre: continue
+        ad = (l.get('addresses') or [{}])[0] or {}
+        b = l.get('bbox') or {}
+        marca = l.get('brand') or {}
+        fuentes = {}
+        for s in l.get('sources') or []:
+            if s.get('dataset') and s.get('dataset') != 'Overture':
+                fecha = (s.get('update_time') or '')[:10]
+                fuentes[s['dataset']] = max(fuentes.get(s['dataset'], ''), fecha)
+        x = {'id': l['id'], 'n': nombre, 'd': (ad.get('freeform') or '').strip(),
+             'c': round(l.get('confidence') or 0, 2), 'e': l.get('operating_status'),
+             'k': l.get('basic_category'), 'h': (l.get('taxonomy') or {}).get('hierarchy'),
+             'w': l.get('websites'), 's': l.get('socials'),
+             'm': ((marca.get('names') or {}).get('primary') or None), 'mw': marca.get('wikidata'),
+             'f': [[k, v] for k, v in fuentes.items()],
+             'p': [round((b.get('ymin', 0) + b.get('ymax', 0)) / 2, 6), round((b.get('xmin', 0) + b.get('xmax', 0)) / 2, 6)]}
+        res.append({k: v for k, v in x.items() if v not in (None, '', [])})
+    cab = {'release': release, 'esquema': '2.0', 'tema': 'places', 'zona': 'Medina del Campo (zona urbana)', 'bbox': BBOX,
+           'licencia': 'Overture Maps Foundation · CDLA-Permissive-2.0 / ODbL según la fuente de cada registro'}
+    with open(salida, 'w', encoding='utf-8') as fh:
+        json.dump({'__fuente': cab, 'lugares': res}, fh, ensure_ascii=False, separators=(',', ':'))
+    print(f'{len(res)} lugares · {salida}')
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(); sub = p.add_subparsers(dest='orden', required=True)
     e = sub.add_parser('extraer'); e.add_argument('--release', required=True); e.add_argument('--salida', required=True)
     c = sub.add_parser('cruzar'); c.add_argument('--lugares', required=True); c.add_argument('--censo', required=True)
     c.add_argument('--informe', required=True); c.add_argument('--release', default='2026-11-18.0')
+    x = sub.add_parser('exportar'); x.add_argument('--lugares', required=True); x.add_argument('--salida', required=True)
+    x.add_argument('--release', default='2026-11-18.0')
     a = p.parse_args()
-    extraer(a.release, a.salida) if a.orden == 'extraer' else cruzar(a.lugares, a.censo, a.informe, a.release)
+    if a.orden == 'extraer': extraer(a.release, a.salida)
+    elif a.orden == 'exportar': exportar(a.lugares, a.salida, a.release)
+    else: cruzar(a.lugares, a.censo, a.informe, a.release)

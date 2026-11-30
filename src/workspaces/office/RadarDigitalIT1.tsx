@@ -14,9 +14,11 @@ import {
   fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio,
   investigarNegocio, leerResultadosAuto, causaFallo, completarConOSM, continuarSinOSM, esFalloOSM, leerTrabajos, nivelEvidencia, resultadoVigente,
   sanearResultado, trabajosDesdeTexto, turnosEspaciados, trabajoVacio, unirEvidencias, vistaCampo,
+  nivelCoincidencia, TEXTO_COINCIDENCIA, type AporteExterno,
   type BandejaRadar, type CampoRadar, type EvidenciaRadar, type LugarOSM, type MarcaWikidata,
   type PaginaRadar, type ResultadoAuto, type ResultadosAuto, type ServiciosRadar, type TrabajoRadar, type TrabajosRadar,
 } from '../../domain/radarInvestigacion';
+import { aplicaOverture, aporteOverture, CARGA_OVERTURE, type CapaOverture } from '../../domain/radarOverture';
 import '../../styles/radar-digital.css';
 
 type Filtro = 'todos' | BandejaRadar;
@@ -121,6 +123,9 @@ export default function RadarDigitalIT1() {
   const [errorGuardado, setErrorGuardado] = useState(false);
   const [deshacer, setDeshacer] = useState<{ id: string; previo: TrabajoRadar; texto: string } | null>(null);
   const [pegado, setPegado] = useState('');
+  // Caché de la capa de Overture: se descarga una vez por visita (y la cachea el navegador).
+  const capaOverture = useRef<Promise<CapaOverture> | null>(null);
+  const conOverture = aplicaOverture(municipio);
   const importar = useRef<HTMLInputElement>(null);
   const zonaFoco = useRef<HTMLElement>(null);
   /** En pantallas estrechas la lista está encima: al elegir un negocio se lleva la vista a su ficha. */
@@ -149,7 +154,9 @@ export default function RadarDigitalIT1() {
     ? [...filas].sort((a, b) => ORDEN_BANDEJA.indexOf(a.bandeja) - ORDEN_BANDEJA.indexOf(b.bandeja) || a.i - b.i)
     : filas.filter((f) => f.bandeja === filtro)), [filas, filtro]);
   const actual = filas.find((f) => f.n.id === seleccionId) ?? visibles[0] ?? filas[0];
-  const porInvestigar = negocios.filter((n) => !resultadoVigente(resultados[n.id], n));
+  // Resultados vigentes sin Overture se COMPLETAN (sin repetir OSM ni webs ya analizadas).
+  const faltaOverture = (n: NegocioPiloto) => conOverture && !!resultados[n.id] && resultadoVigente(resultados[n.id], n) && !resultados[n.id].overture;
+  const porInvestigar = negocios.filter((n) => !resultadoVigente(resultados[n.id], n) || faltaOverture(n));
 
   const actualizar = useCallback((id: string, cambio: (t: TrabajoRadar) => TrabajoRadar) => {
     setTrabajos((prev) => {
@@ -184,15 +191,31 @@ export default function RadarDigitalIT1() {
     };
     const marcas = new Map<string, MarcaWikidata>();
     const avisar = (a: string) => { if (!nuevosAvisos.includes(a)) nuevosAvisos.push(a); };
-    // Dos negocios a la vez: rápido sin saturar las webs ni la función del servidor.
+    let capa: CapaOverture | null = null;
+    let falloOverture = '';
+    if (conOverture) {
+      capaOverture.current ??= CARGA_OVERTURE.descargar();
+      try { capa = await capaOverture.current; }
+      catch (e) {
+        capaOverture.current = null; // se reintentará en la próxima investigación
+        falloOverture = `Overture Maps — ${e instanceof Error ? e.message : 'no disponible'}`;
+        avisar(falloOverture);
+      }
+    }
+    // Cuatro negocios a la vez: Overture es local; OSM sigue en serie (1/s) y las webs se reparten.
     const cola = [...lista];
     let hechos = 0;
     const trabajar = async () => {
       for (let n = cola.shift(); n; n = cola.shift()) {
+        // Sin la capa de Overture no se repite lo ya vigente: queda para el próximo intento.
+        if (!capa && faltaOverture(n) && !webs[n.id]) { setProgreso({ hechos: ++hechos, total: lista.length }); continue; }
         try {
           // Al pegar una web, analizar SOLO esa web: no repetir OSM/Wikidata ni bloquearse por ellas.
-          const soloWeb = !!webs[n.id];
-          const fallidas: string[] = [];
+          // Resultado vigente sin Overture: solo se añade Overture (y sus webs nuevas).
+          const soloOverture = !webs[n.id] && faltaOverture(n) && !!capa;
+          const soloWeb = !!webs[n.id] || soloOverture;
+          const fallidas: string[] = falloOverture && !webs[n.id] ? [falloOverture] : [];
+          const aporte: AporteExterno | undefined = capa && !webs[n.id] ? aporteOverture(n, capa) : undefined;
           let lugares: LugarOSM[] = [];
           if (!soloWeb) {
             try { lugares = await consultarOSM(n.nombre); }
@@ -211,13 +234,15 @@ export default function RadarDigitalIT1() {
               }
             }
           }
-          const ids = [...new Set(emparejarOSM(n, lugares).flatMap((c) => c.lugar.marcaWd && !marcas.has(c.lugar.marcaWd) ? [c.lugar.marcaWd] : []))];
+          const ids = [...new Set([...emparejarOSM(n, lugares).flatMap((c) => c.lugar.marcaWd ? [c.lugar.marcaWd] : []),
+            ...(aporte?.marcasWd ?? [])])].filter((id) => !marcas.has(id));
           if (ids.length) {
             try { for (const m of await servicios.marcas(ids)) marcas.set(m.id, m); }
             catch (e) { fallidas.push(`Wikidata — ${causaFallo(e)}`); avisar(`Wikidata: ${causaFallo(e)}`); }
           }
           const web = webs[n.id] ?? trabajos[n.id]?.decisiones.web?.url ?? trabajos[n.id]?.manuales.web;
-          const r = sanearResultado(await investigarNegocio(n, municipio, lugares, marcas, servicios, web, fallidas));
+          const r = sanearResultado(await investigarNegocio(n, municipio, lugares, marcas, servicios, web, fallidas,
+            soloOverture ? resultados[n.id]?.analizadas ?? [] : [], aporte));
           if (r) setResultados((prev) => {
             const anterior = prev[n!.id];
             // Al aportar una web nueva, acumular sus evidencias sin perder las obtenidas antes;
@@ -229,6 +254,10 @@ export default function RadarDigitalIT1() {
               : r.incompleto ?? [];
             const resultado = conservar ? {
               ...r,
+              // Al completar, se conserva la fecha original (vigencia de OSM y webs).
+              ...(soloOverture ? { fecha: anterior.fecha } : {}),
+              ...(!r.overture && anterior.overture ? { overture: anterior.overture } : {}),
+              ...(!r.categoria && anterior.categoria ? { categoria: anterior.categoria } : {}),
               evidencias: unirEvidencias([...anterior.evidencias, ...r.evidencias]),
               avisos: [...new Set([...anterior.avisos, ...r.avisos])].slice(0, 8),
               analizadas: [...new Set([...(anterior.analizadas ?? []), ...(r.analizadas ?? [])])].slice(0, 12),
@@ -244,7 +273,7 @@ export default function RadarDigitalIT1() {
         setProgreso({ hechos: ++hechos, total: lista.length });
       }
     };
-    await Promise.all([trabajar(), trabajar()]);
+    await Promise.all([trabajar(), trabajar(), trabajar(), trabajar()]);
     setAvisos(nuevosAvisos);
     setProgreso(null);
     setMensaje(`Investigación terminada: ${hechos} negocios. Revisa primero los que requieren intervención.`);
@@ -297,17 +326,19 @@ export default function RadarDigitalIT1() {
     if (!actual) return;
     const { n, t, r } = actual;
     const decisiones = confirmarRelacionadas(r, t, new Date().toISOString());
-    const nuevas = Object.keys(decisiones).length - Object.keys(t.decisiones).length;
+    const categoria = !t.categoria && r?.categoria?.id && r.categoria.nivel !== 'dudosa'
+      ? { valor: 'si' as const, id: r.categoria.id, etiqueta: r.categoria.etiqueta, fecha: new Date().toISOString() } : t.categoria;
+    const nuevas = Object.keys(decisiones).length - Object.keys(t.decisiones).length + (categoria !== t.categoria ? 1 : 0);
     const porComprobar = CAMPOS_RADAR.filter((c) => vistaCampo(c.clave, r?.evidencias ?? [], { ...t, decisiones }).estado === 'encontrado').length;
     if (porComprobar) {
       if (nuevas) {
-        actualizar(n.id, (x) => ({ ...x, decisiones, estado: 'pendiente' }));
+        actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
         setDeshacer({ id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas.` });
       }
       setMensaje(`Quedan ${porComprobar} coincidencias por comprobar: pulsa su número para aceptarlas o «No es» para descartarlas.`);
       return;
     }
-    actualizar(n.id, (x) => ({ ...x, decisiones, estado: 'revisado' }));
+    actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'revisado' }));
     setDeshacer({ id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
     setMensaje('');
     const sig = siguientePendiente(n.id);
@@ -348,6 +379,12 @@ export default function RadarDigitalIT1() {
   const descartar = (e: EvidenciaRadar) => actual && actualizar(actual.n.id, (t) => ({
     ...t, estado: 'pendiente', descartadas: [...t.descartadas, `${e.campo}|${e.url}`],
   }));
+  const decidirCategoria = (valor: 'si' | 'no' | null) => actual?.r?.categoria && actualizar(actual.n.id, (t) => {
+    const { categoria: _, ...resto } = t;
+    const c = actual.r!.categoria!;
+    return valor ? { ...resto, estado: 'pendiente', categoria: { valor, id: c.id, etiqueta: c.etiqueta || c.overture, fecha: new Date().toISOString() } }
+      : { ...resto, estado: 'pendiente' };
+  });
   const anular = (campo: CampoRadar) => actual && actualizar(actual.n.id, (t) => {
     const decisiones = { ...t.decisiones };
     delete decisiones[campo];
@@ -464,7 +501,7 @@ export default function RadarDigitalIT1() {
       aria-valuemin={0} aria-valuemax={progreso.total} aria-valuenow={progreso.hechos}>
       <span style={{ width: `${(progreso.hechos / Math.max(1, progreso.total)) * 100}%` }}/></div>}
     <p className="radar-fuentes">
-      Fuentes automáticas: OpenStreetMap (Nominatim; datos <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL), Wikidata (marcas)
+      Fuentes automáticas: {conOverture && <>Overture Maps (versión 2026-11-18.0; <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a>, CDLA-Permissive-2.0 / ODbL según la fuente), </>}OpenStreetMap (Nominatim; datos <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL), Wikidata (marcas)
       {' '}y las webs encontradas. Sin APIs de pago; resultados guardados 30 días.
       {!progreso && Object.keys(resultados).length > 0 && <button type="button" className="btn-enlace" onClick={() => void investigar(negocios)}>
         <RefreshCw size={12} aria-hidden="true"/> Reinvestigar todo</button>}
@@ -544,6 +581,7 @@ export default function RadarDigitalIT1() {
             Buscar siguiente: {primerCampoExcel.etiqueta}
           </button>}
         </div>}
+        {actual.r?.categoria && <Categoria c={actual.r.categoria} d={actual.t.categoria} decidir={decidirCategoria}/>}
         <div className="radar-campos" role="table" aria-label="Presencia digital">
           <div className="radar-campo cab" role="row">
             <span role="columnheader">Campo</span><span role="columnheader" title="Dato recogido en el Excel original; no está verificado por el Radar">Excel original</span>
@@ -620,6 +658,7 @@ function Evidencia({ e }: { e: EvidenciaRadar }) {
     {e.detalle && <span className="radar-detalle">{e.detalle}</span>}
     <span className="radar-criterios">
       {/* «Declarado en OpenStreetMap» ya se ve en el enlace de procedencia. */}
+      <span className={`radar-chip n-${nivelCoincidencia(e.criterios)}`}>{TEXTO_COINCIDENCIA[nivelCoincidencia(e.criterios)]}</span>
       {e.criterios.filter((c) => c !== 'osm').map((c) => <span key={c} className={`radar-chip c-${c}`}>{TEXTO_CRITERIO[c]}</span>)}
       {e.procedencias.map((p) => <span key={p.fuente + p.origen} className="radar-procedencia">
         <Enlace url={p.origen} titulo={`Comprobar en la fuente: ${p.origen}`}>{TEXTO_FUENTE[p.fuente]}</Enlace></span>)}
@@ -627,4 +666,29 @@ function Evidencia({ e }: { e: EvidenciaRadar }) {
     {nivelEvidencia(e) === 'encontrado' && e.campo !== 'ventaOnline' && !e.criterios.includes('marca') &&
       <span className="radar-por-que">Falta {e.criterios.includes('nombre') ? 'la calle o el municipio' : 'el nombre'} para considerarlo relacionado.</span>}
   </span>;
+}
+
+/** Categoría propuesta (Overture → catálogo 2026). Aceptarla solo la anota en el borrador del Radar. */
+function Categoria({ c, d, decidir }: {
+  c: NonNullable<ResultadoAuto['categoria']>; d: TrabajoRadar['categoria']; decidir: (v: 'si' | 'no' | null) => void;
+}) {
+  return <div className={`radar-categoria n-${c.nivel}`} role="group" aria-label="Categoría propuesta">
+    <span className="radar-categoria-texto">
+      <b>Categoría propuesta:</b> {c.etiqueta || <em>sin equivalente en el catálogo 2026</em>}
+      {' '}<span className="radar-detalle">Overture: {c.overture}</span>
+      {' '}<span className={`radar-chip n-${c.nivel}`}>{TEXTO_COINCIDENCIA[c.nivel]}</span>
+      {' '}<span className="radar-procedencia"><Enlace url={c.origen} titulo={c.detalle}>Overture Maps</Enlace></span>
+    </span>
+    <span className="radar-decision">
+      {d ? <>
+        <span className="radar-estado s-confirmado">{d.valor === 'si' ? 'Aceptada' : 'Descartada'}</span>
+        <button type="button" {...SIN_FOCO} className="btn s" onClick={() => decidir(null)}><Undo2 size={14}/> Deshacer</button>
+      </> : <>
+        {c.etiqueta && <button type="button" {...SIN_FOCO} className="btn s ok" onClick={() => decidir('si')}
+          aria-label="Categoría: aceptar propuesta"><CheckCircle2 size={14}/> Aceptar</button>}
+        <button type="button" {...SIN_FOCO} className="btn s" onClick={() => decidir('no')}
+          aria-label="Categoría: descartar propuesta"><XCircle size={14}/> Descartar</button>
+      </>}
+    </span>
+  </div>;
 }
