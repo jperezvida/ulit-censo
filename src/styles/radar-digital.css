@@ -8,6 +8,8 @@
 .radar-titulo h1 svg { align-self: center; }
 .radar-titulo h1 small { font-size: 13px; font-weight: 500; color: var(--tinta-3); }
 .radar-nota { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; color: var(--tinta-3); }
+.radar-modos { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--linea); border-radius: 9px; flex-wrap: wrap; }
+.radar-modos .btn { min-height: 34px; }
 .radar-acciones-cab { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .radar-acciones-cab .btn, .radar-pie .btn, .radar-decision .btn { display: inline-flex; align-items: center; gap: 6px; }
 .radar-barra { height: 4px; background: var(--linea); border-radius: 4px; overflow: hidden; margin: 12px 0 0; }
