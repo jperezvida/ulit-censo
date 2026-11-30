@@ -10,6 +10,7 @@ import { AVISO_SIN_CLASIFICAR, avisosClasificacion } from './avisosClasificacion
 import { revisionFranquicia } from './franquicias';
 import { prepararRevisionCategoriaIT1 } from './revisionCategoriaIT1';
 import { prepararFranquiciasIT1 } from './revisionFranquiciaIT1';
+import { prepararDigitalRegistros } from './revisionDigitalRegistros';
 import { problemasDigitales, type EstadoDigital } from './digital';
 import { estadoTramo, progresoItinerario } from './planificacion';
 import type { ClasificacionCampana, Confianza, EstadoOficinaItinerario, FranquiciaCampana, Id, Itinerario, LocalFisico, Negocio, Observacion, Revision } from './types';
@@ -196,6 +197,8 @@ export interface ResumenItinerario {
   categorizacionExcel?: Contador;
   /** Franquicias confirmadas por fila del Excel, independientes de locales físicos. */
   franquiciasExcel?: Contador;
+  /** Revisión de los seis campos básicos por fila del Excel, no de locales físicos. */
+  digitalExcel?: Contador;
   digital: Contador; // ocupados registrados
   franquicias: Contador; // ocupados registrados
   incidencias: number;
@@ -247,7 +250,10 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
     hechos: franquiciasIT1.filter((f) => f.confirmada).length,
     pendientes: franquiciasIT1.filter((f) => !f.confirmada).length,
   } : undefined;
+  const registrosDigitales = prepararDigitalRegistros(db, campanaId);
   for (const it of itinerarios) {
+    const digitalPropias = registrosDigitales.filter(f => f.fila.registro.itinerarioId === it.id);
+    const digitalExcel = { hechos: digitalPropias.filter(f => f.completa).length, pendientes: digitalPropias.filter(f => !f.completa).length };
     const propias = filas.filter((f) => f.itinerarioIds.includes(it.id));
     const p = progresoItinerario(db, it);
     const est = db.oficinaItinerarios[it.id];
@@ -259,6 +265,7 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
         pendientes: p.porEstado.pendiente, parciales: p.porEstado['parcial-incidencias'],
       },
       ...resumenDeFilas(propias),
+      ...(digitalPropias.length ? { digitalExcel } : {}),
       ...(it.codigo === 'IT1' && categorizacionExcel ? { categorizacionExcel } : {}),
       ...(it.codigo === 'IT1' && franquiciasExcel ? { franquiciasExcel } : {}),
     });
