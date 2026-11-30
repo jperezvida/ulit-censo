@@ -112,7 +112,7 @@ function TarjetaItinerario({ r, quien, onAbrir, onCategorizarIT1, onFranquiciaIT
       {r.digitalExcel ? <>
         <Progreso titulo="Presencia digital del Excel (6 campos)" c={r.digitalExcel} icono={<Globe size={13}/>} onClick={onRadarDigitalIT1}/>
         <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>
-          Revisión de locales físicos: <b>{fmt(r.digital.hechos)} de {fmt(r.digital.hechos + r.digital.pendientes)}</b>
+          Presencia digital de locales físicos: <b>{fmt(r.digital.hechos)} de {fmt(r.digital.hechos + r.digital.pendientes)}</b>
           {' · '}<button type="button" className="btn s fantasma" style={{ padding: '0 3px', fontSize: 12 }}
             onClick={() => onAbrir('?tarea=digital&filtro=pendientes')}>Ver seguimiento de locales</button>
           <button type="button" className="btn s fantasma" onClick={onRadarDigitalIT1}>

@@ -28,7 +28,8 @@ export function decisionesDigitalValidas(dato: unknown): DecisionesDigitalRegist
     if (typeof d.url !== 'string' || d.url.length > 2000) continue;
     try {
       const u = new URL(d.url);
-      if (u.protocol !== 'https:' || u.username || u.password || u.port || !u.hostname.includes('.')) continue;
+      if (u.protocol !== 'https:' || u.username || u.password || u.port || !u.hostname.includes('.')
+        || /^[\d.]+$/.test(u.hostname) || u.hostname.includes(':')) continue; // nunca IP: solo dominios públicos
       out[campo] = { valor: 'si', url: u.toString() };
     } catch { /* sin enlace válido, no se oficializa */ }
   }

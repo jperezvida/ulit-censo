@@ -15,6 +15,10 @@ describe('Revisión digital oficial por registro',()=>{
   it('solo guarda decisiones explícitas con enlaces HTTPS; no inventa ausencias',()=>{
     expect(decisionesDigitalValidas({web:{valor:'si',url:'https://example.com'},instagram:{valor:'si',url:'javascript:alert(1)'},facebook:{valor:'no'},twitter:{valor:'pendiente'},googleBusiness:{valor:'si'}})).toEqual({web:{valor:'si',url:'https://example.com/'},facebook:{valor:'no'}});
   });
+  it('nunca oficializa enlaces a IP, puertos ni credenciales (igual que la RPC 0018)',()=>{
+    expect(decisionesDigitalValidas({web:{valor:'si',url:'https://192.168.1.1/'},instagram:{valor:'si',url:'https://[::1]/'},
+      facebook:{valor:'si',url:'https://a.es:8443/'},twitter:{valor:'si',url:'https://u:p@a.es/'}})).toEqual({});
+  });
   it('distingue guardado parcial, completo y cambio de identidad sin modificar el original',()=>{
     const db=fixture();
     const antes=JSON.stringify(db.registros);

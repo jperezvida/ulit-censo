@@ -28,6 +28,13 @@ declare
   v_decisiones jsonb := '{}'::jsonb;
   v_clave text; v_cabecera text; v_texto text; v_celda jsonb; v_d jsonb;
   v_copia uuid; v_version bigint;
+  -- Mismos espacios que String.prototype.trim() del cliente (incluye espacio duro, BOM y Zs).
+  v_espacios constant text := E' \t\n\r\f\v' || pg_catalog.chr(160) || pg_catalog.chr(5760)
+    || pg_catalog.chr(8192) || pg_catalog.chr(8193) || pg_catalog.chr(8194) || pg_catalog.chr(8195)
+    || pg_catalog.chr(8196) || pg_catalog.chr(8197) || pg_catalog.chr(8198) || pg_catalog.chr(8199)
+    || pg_catalog.chr(8200) || pg_catalog.chr(8201) || pg_catalog.chr(8202) || pg_catalog.chr(8232)
+    || pg_catalog.chr(8233) || pg_catalog.chr(8239) || pg_catalog.chr(8287) || pg_catalog.chr(12288)
+    || pg_catalog.chr(65279);
 begin
   if auth.uid() is null or p_espacio is distinct from 'real-medina-del-campo-2026'
     or p_accion is null or p_accion not in ('estado','guardar') then
@@ -90,7 +97,7 @@ begin
       case when v_celda->>'t'='vacio' then ''
            when v_celda->>'t'='booleano' then case when v_celda->>'v'='true' then '1' else '0' end
            else v_celda->>'v' end,
-      v_reg->'datos'->>v_clave,v_reg->'datos'->>v_cabecera,''));
+      v_reg->'datos'->>v_clave,v_reg->'datos'->>v_cabecera,''),v_espacios);
     if v_clave='vacio' then
       if v_texto is distinct from '0' then
         raise exception 'ULIT Censo: el local no consta ocupado' using errcode='42501';
@@ -117,6 +124,8 @@ begin
       or length(v_d->>'url')>2000
       or (v_d->>'url') !~ '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z0-9-]+([/?#]|$)'
       or (v_d->>'url') ~ '[[:space:][:cntrl:]]'
+      -- Nunca direcciones IP (red interna): solo dominios públicos.
+      or (v_d->>'url') ~ '^https://[0-9.]+([/?#]|$)'
       or v_d is distinct from pg_catalog.jsonb_build_object('valor','si','url',v_d->>'url') then
       raise exception 'ULIT Censo: una presencia requiere enlace HTTPS válido' using errcode='22023';
     end if;
