@@ -794,7 +794,12 @@ export function leerTrabajos(campanaId: string): TrabajosRadar {
   } catch { return {}; }
 }
 export function guardarTrabajos(campanaId: string, t: TrabajosRadar): boolean {
-  try { localStorage.setItem(`${CLAVE_TRABAJO}:${campanaId}`, JSON.stringify(t)); return true; } catch { return false; }
+  try {
+    const raw = JSON.stringify(t);
+    if (raw.length > 1_000_000) return false;
+    localStorage.setItem(`${CLAVE_TRABAJO}:${campanaId}`, raw);
+    return true;
+  } catch { return false; }
 }
 /** Importación desde otro navegador: por cada negocio prevalece el trabajo más reciente. */
 export function fusionarTrabajos(actuales: TrabajosRadar, importados: TrabajosRadar): TrabajosRadar {
@@ -856,7 +861,13 @@ export function leerResultadosAuto(campanaId: string): ResultadosAuto {
   } catch { return {}; }
 }
 export function guardarResultadosAuto(campanaId: string, r: ResultadosAuto): boolean {
-  try { localStorage.setItem(`${CLAVE_AUTO}:${campanaId}`, JSON.stringify(r)); return true; } catch { return false; }
+  try {
+    const raw = JSON.stringify(r);
+    // No escribir un resultado que nuestro lector rechazaría al volver a abrir la campaña.
+    if (raw.length > 3_000_000) return false;
+    localStorage.setItem(`${CLAVE_AUTO}:${campanaId}`, raw);
+    return true;
+  } catch { return false; }
 }
 
 // ───────────────────────── Exportación ─────────────────────────
