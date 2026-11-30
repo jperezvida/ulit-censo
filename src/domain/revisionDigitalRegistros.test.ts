@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { baseVacia } from './db';
+import { CAMPOS_DIGITAL_REGISTRO, decisionesDigitalValidas, digitalRegistroCompleta, prepararDigitalRegistros } from './revisionDigitalRegistros';
+
+function fixture(){
+  const db=baseVacia();
+  db.campanas.c26={id:'c26',municipioId:'medina',anio:2026,nombre:'Censo 2026',tipo:'actualizacion',
+    periodo:{inicio:'2026-01-01'},ambitoCalleIds:[],ampliacionCalleIds:[],estados:{planificacion:'pendiente',campo:'pendiente',revision:'pendiente',validacion:'pendiente'},procedencia:'importado'};
+  db.importaciones.imp={id:'imp',campanaId:'c26',municipioId:'medina',tipo:'C-excel-itinerario',archivo:'IT1.xlsx',huella:'abc',fecha:'2026-10-01',filas:2,estado:'confirmada',resumen:{},procedencia:'importado'};
+  db.registros.r1={id:'r1',importacionId:'imp',fila:2,datos:{'Nombre del negocio':'Tienda ficticia','Local Vacío':'0','Dirección':'Calle Ejemplo','Num':'5'}};
+  db.registros.r2={id:'r2',importacionId:'imp',fila:3,datos:{'Nombre del negocio':'','Local Vacío':'1','Dirección':'Calle Ejemplo','Num':'7'}};
+  return db;
+}
+describe('Revisión digital oficial por registro',()=>{
+  it('solo guarda decisiones explícitas con enlaces HTTPS; no inventa ausencias',()=>{
+    expect(decisionesDigitalValidas({web:{valor:'si',url:'https://example.com'},instagram:{valor:'si',url:'javascript:alert(1)'},facebook:{valor:'no'},twitter:{valor:'pendiente'},googleBusiness:{valor:'si'}})).toEqual({web:{valor:'si',url:'https://example.com/'},facebook:{valor:'no'}});
+  });
+  it('distingue guardado parcial, completo y cambio de identidad sin modificar el original',()=>{
+    const db=fixture();
+    const antes=JSON.stringify(db.registros);
+    expect(prepararDigitalRegistros(db,'c26')).toHaveLength(1);
+    const r={id:'r1',registroId:'r1',campanaId:'c26',identidad:{nombre:'Tienda ficticia',direccion:'Calle Ejemplo',numero:'5'},decisiones:{web:{valor:'no' as const}},porId:'persona',fecha:'2026-11-30T12:00:00Z'};
+    db.revisionesDigitalRegistros!.r1=r;
+    expect(prepararDigitalRegistros(db,'c26')[0].completa).toBe(false);
+    db.revisionesDigitalRegistros!.r1={...r,decisiones:Object.fromEntries(CAMPOS_DIGITAL_REGISTRO.map(c=>[c,{valor:'no' as const}]))};
+    expect(digitalRegistroCompleta(db.revisionesDigitalRegistros!.r1)).toBe(true);
+    expect(prepararDigitalRegistros(db,'c26')[0].completa).toBe(true);
+    expect(JSON.stringify(db.registros)).toBe(antes);
+    db.registros.r1.datos['Nombre del negocio']='Otro negocio';
+    expect(prepararDigitalRegistros(db,'c26')[0].revision).toBeUndefined();
+  });
+});
