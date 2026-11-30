@@ -25,6 +25,26 @@ export interface NegocioPiloto {
   cadena?: boolean;
 }
 
+/** Todos los registros ocupados identificados de la campaña, con las correcciones vigentes.
+ * No deduplicamos por nombre/dirección: un portal puede contener varios locales.
+ * Cada fila conserva su ID original para mantener decisiones de los pilotos. */
+export function negociosCampanaRadar(db: BaseDatos, campanaId: string): NegocioPiloto[] {
+  if (db.campanas[campanaId]?.anio !== 2026) return [];
+  return auditarRevisionGeneral(db, campanaId).filas
+    .filter((f) => f.estado === 'ocupado' && !!f.nombre.trim())
+    .map((f) => {
+      const datosExcel = Object.fromEntries(CAMPOS_DIGITALES_EXCEL.map((campo) =>
+        [campo.clave, datoRevisionGeneral(f.registro, campo.clave, f.correccion?.valores)],
+      )) as NegocioPiloto['datosExcel'];
+      const revision = db.revisionesFranquiciaRegistros?.[f.id];
+      const respuesta = revision?.campanaId === campanaId ? revision.respuesta : undefined;
+      const cadena = respuesta ? respuesta === 'si'
+        : datoRevisionGeneral(f.registro, 'franquicia', f.correccion?.valores).trim() === '1';
+      return { id: f.id, nombre: f.nombre, direccion: f.direccion, numero: f.numero,
+        fila: f.registro.fila, itinerario: f.itinerario, datosExcel, ...(cadena ? { cadena } : {}) };
+    });
+}
+
 /** Solo 10 negocios ocupados de IT1/2026; nunca 2025 ni los vacíos, sin depender del local físico. */
 export function negociosPilotoRadar(db: BaseDatos, campanaId: string): NegocioPiloto[] {
   if (db.campanas[campanaId]?.anio !== 2026) return [];

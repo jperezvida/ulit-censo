@@ -38,8 +38,8 @@ export default function PanelItinerarios() {
           </button>
         )}
         {campana.anio === 2026 && <button className="btn" onClick={() => nav('/oficina/radar-digital-it1')}
-          title="Radar Digital: piloto de 10 negocios del IT1 o muestra de 50 establecimientos ocupados de la campaña">
-          <Globe size={15} /> Radar Digital · 10 / 50
+          title="Radar Digital: investigación de todos los negocios ocupados de la campaña 2026">
+          <Globe size={15} /> Radar Digital · campaña completa
         </button>}
         <button className="btn" onClick={() => nav('/oficina/revision-general')} title="Comprobación automática de coherencia de los Excel incorporados">
           <ClipboardCheck size={15} /> Revisión general
@@ -113,9 +113,9 @@ function TarjetaItinerario({ r, quien, onAbrir, onCategorizarIT1, onFranquiciaIT
       {r.codigo === 'IT1' && r.categorizacionExcel && <div className="muted"
         style={{ fontSize: 12, padding: '3px 0 9px' }}>
         <button type="button" className="btn s fantasma" onClick={onRadarDigitalIT1}>
-          <Globe size={13}/> Abrir Radar Digital · piloto 10 / muestra real 50
+          <Globe size={13}/> Abrir Radar Digital · todos los negocios
         </button>
-        <span style={{ display:'block', fontSize: 11 }}>La muestra de 50 incluye otros itinerarios. Resultados provisionales; no cuentan como revisión digital del censo.</span>
+        <span style={{ display:'block', fontSize: 11 }}>Incluye todos los itinerarios. Resultados provisionales; no cuentan como revisión digital del censo.</span>
       </div>}
       {r.franquiciasExcel ? <>
         <Progreso titulo="Franquicias del Excel" c={r.franquiciasExcel} icono={<BadgeCheck size={13} />} onClick={onFranquiciaIT1} />

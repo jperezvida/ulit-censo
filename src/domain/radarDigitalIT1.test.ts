@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
 import {
-  negociosMuestraRealRadar, negociosPilotoRadar, enlacesBusquedaRadar, leerBorradoresRadar, normalizarPerfilRadar, CLAVE_RADAR,
+  negociosCampanaRadar, negociosMuestraRealRadar, negociosPilotoRadar, enlacesBusquedaRadar, leerBorradoresRadar, normalizarPerfilRadar, CLAVE_RADAR,
 } from './radarDigitalIT1';
 
 function fixture(){
@@ -49,6 +49,14 @@ describe('Radar Digital: selección del piloto',()=>{
     expect(casos.every(x=>x.datosExcel.web==='0'||x.datosExcel.web==='1')).toBe(true);
     expect(negociosPilotoRadar(db,'c25')).toEqual([]);
     expect(JSON.stringify(db.registros)).toBe(before);
+  });
+  it('incluye todos los ocupados identificados, sin límite ni pérdida de los diez del piloto',()=>{
+    const db=fixture();
+    const todos=negociosCampanaRadar(db,'c26');
+    expect(todos).toHaveLength(66);
+    expect(todos.slice(0,10).map((n)=>n.id)).toEqual(negociosPilotoRadar(db,'c26').map((n)=>n.id));
+    expect(todos.every((n)=>n.itinerario==='IT1')).toBe(true);
+    expect(negociosCampanaRadar(db,'c25')).toEqual([]);
   });
   it('selecciona 50 establecimientos auténticos del Excel 2026, diversos y sin los diez del piloto',()=>{
     const db=fixture();
