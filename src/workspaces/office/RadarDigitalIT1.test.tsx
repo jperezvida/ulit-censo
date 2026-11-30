@@ -81,6 +81,25 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     expect(within(filaWeb).getByRole('link',{name:/^Buscar Web/})).toHaveAttribute('href',expect.stringContaining('google.com/search?q='));
   });
 
+  it('permite activar una muestra de 50 negocios de la campaña cargada y conservar el piloto',()=>{
+    for(let i=13;i<=76;i++){
+      db.registros['reg'+i]={...db.registros.reg1,id:'reg'+i,fila:i+1,
+        datos:{...db.registros.reg1.datos,'Nombre del negocio':'Nuevo negocio 2026 '+i}};
+    }
+    const original=JSON.stringify(db.registros);
+    render(<Pantalla/>);
+    fireEvent.click(screen.getByRole('button',{name:'Muestra real 50'}));
+    expect(screen.getByRole('button',{name:'Investigar 50 automáticamente'})).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation',{name:'Negocios de la muestra'}))
+      .getAllByRole('button')).toHaveLength(50);
+    expect(screen.getByRole('status',{name:'Cobertura de la muestra'})).toHaveTextContent(
+      'De 50 establecimientos: 0 consultados en Overture');
+    expect(screen.getByRole('status',{name:'Progreso de la muestra'})).toHaveTextContent('0 de 50 revisados');
+    expect(JSON.stringify(db.registros)).toBe(original);
+    fireEvent.click(screen.getByRole('button',{name:'Piloto 10'}));
+    expect(within(screen.getByRole('navigation',{name:'Negocios del piloto'}))
+      .getAllByRole('button')).toHaveLength(10);
+  });
   it('investiga en lote, clasifica en bandejas y no escribe nada en el censo',async()=>{
     const red=servidor();
     const original=JSON.stringify(db.registros);
