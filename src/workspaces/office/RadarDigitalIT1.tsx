@@ -7,7 +7,7 @@ import {
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { clienteServidor } from '../../store/clienteSupabase';
-import { enlacesBusquedaRadar, negociosPilotoRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
+import { enlacesBusquedaRadar, negociosMuestraRealRadar, negociosPilotoRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
 import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
   bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, csvRadar, discrepaExcel, emparejarOSM,
@@ -110,7 +110,11 @@ const SERVICIOS = (municipio: string, provincia?: string): ServiciosRadar => ({
 export default function RadarDigitalIT1() {
   const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const negocios = useMemo(() => campana ? negociosPilotoRadar(db, campana.id) : [], [db, campana?.id]);
+  const [modo, setModo] = useState<'piloto' | 'muestra'>('piloto');
+  // Se seleccionan establecimientos de la campaña CARGADA por el usuario: ningún CSV ni datos ficticios.
+  const negocios = useMemo(() => !campana ? [] : modo === 'piloto'
+    ? negociosPilotoRadar(db, campana.id) : negociosMuestraRealRadar(db, campana.id, 50),
+  [db, campana?.id, modo]);
   const municipio = (campana && db.municipios[campana.municipioId]?.nombre) || 'Medina del Campo';
   const provincia = (campana && db.municipios[campana.municipioId]?.provincia) || undefined;
   const [trabajos, setTrabajos] = useState<TrabajosRadar>(() => campana ? leerTrabajos(campana.id) : {});
@@ -473,14 +477,29 @@ export default function RadarDigitalIT1() {
   const revisados = cuenta('revisado');
   // Medida del piloto: cuántos campos llegan con propuesta automática y cuántos ya están decididos.
   const medida = medirPiloto(filas);
+  const conOvertureDatos = filas.filter((f) => !!f.r?.overture).length;
+  const categoriasOverture = filas.filter((f) => !!f.r?.categoria?.id).length;
+  const conWeb = filas.filter((f) => f.r?.evidencias.some((e) => e.campo === 'web')).length;
+  const conRedes = filas.filter((f) => f.r?.evidencias.some((e) =>
+    e.campo === 'instagram' || e.campo === 'facebook' || e.campo === 'twitter')).length;
   const antiguo = actual?.r && !resultadoVigente(actual.r, actual.n);
 
   return <main className="pagina radar">
     <header className="radar-cab">
       <Link className="btn s fantasma" to="/oficina"><ArrowLeft size={15}/> Oficina</Link>
       <div className="radar-titulo">
-        <h1><ScanSearch size={24} aria-hidden="true"/> Radar Digital <small>IT1 · piloto de {negocios.length} negocios</small></h1>
+        <h1><ScanSearch size={24} aria-hidden="true"/> Radar Digital <small>{modo === 'piloto' ? 'IT1 · piloto' : 'Muestra del censo real de 2026'} · {negocios.length} negocios</small></h1>
         <p className="radar-nota"><ShieldCheck size={14} aria-hidden="true"/>Borrador en este navegador. No modifica el censo ni el Excel; «sin coincidencias» nunca significa «No».</p>
+      </div>
+      <div className="radar-modos" role="group" aria-label="Alcance de la investigación">
+        <button type="button" className={`btn s${modo === 'piloto' ? ' primario' : ''}`}
+          aria-pressed={modo === 'piloto'} disabled={!!progreso}
+          onClick={() => { setModo('piloto'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
+          Piloto 10</button>
+        <button type="button" className={`btn s${modo === 'muestra' ? ' primario' : ''}`}
+          aria-pressed={modo === 'muestra'} disabled={!!progreso}
+          onClick={() => { setModo('muestra'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
+          Muestra real 50</button>
       </div>
       <div className="radar-acciones-cab">
         <button type="button" className="btn primario" disabled={!!progreso || !porInvestigar.length}
@@ -500,6 +519,7 @@ export default function RadarDigitalIT1() {
     {progreso && <div className="radar-barra" role="progressbar" aria-label="Investigación automática"
       aria-valuemin={0} aria-valuemax={progreso.total} aria-valuenow={progreso.hechos}>
       <span style={{ width: `${(progreso.hechos / Math.max(1, progreso.total)) * 100}%` }}/></div>}
+    {modo === 'muestra' && <p className="radar-nota" role="note">Muestra diversa y reproducible de establecimientos ocupados de la campaña 2026, repartida entre itinerarios y actividades, excluyendo los diez iniciales del IT1. No es una muestra estadística. La información se obtiene del censo cargado en esta sesión; las decisiones previas se conservan.</p>}
     <p className="radar-fuentes">
       Fuentes automáticas: {conOverture && <>Overture Maps (versión 2026-11-18.0; <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a>, CDLA-Permissive-2.0 / ODbL según la fuente), </>}OpenStreetMap (Nominatim; datos <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL), Wikidata (marcas)
       {' '}y las webs encontradas. Sin APIs de pago; resultados guardados 30 días.
@@ -509,6 +529,10 @@ export default function RadarDigitalIT1() {
     {avisos.length > 0 && <details className="radar-avisos"><summary>{avisos.length} avisos de la última investigación</summary>
       <ul>{avisos.map((a) => <li key={a}>{a}</li>)}</ul></details>}
 
+    {modo === 'muestra' && <p className="radar-fuentes" role="status" aria-label="Cobertura de la muestra">
+      De {negocios.length} establecimientos: {conOvertureDatos} consultados en Overture · {categoriasOverture} con categoría propuesta ·
+      {' '}{conWeb} con web propuesta · {conRedes} con alguna red social propuesta. Son candidatos pendientes de comprobación, no datos confirmados.
+    </p>}
     <div className="radar-bandeja" role="group" aria-label="Bandejas de trabajo">
       {FILTROS.map((f) => {
         const n = f === 'todos' ? filas.length : cuenta(f);
@@ -516,14 +540,14 @@ export default function RadarDigitalIT1() {
           className={`radar-filtro f-${f}${filtro === f ? ' activo' : ''}`} onClick={() => setFiltro(f)}>
           <b>{n}</b> {f === 'todos' ? 'Todos' : TEXTO_BANDEJA[f]}</button>;
       })}
-      <span className="radar-avance" role="status" aria-label="Progreso del piloto">{revisados} de {negocios.length} revisados ·
+      <span className="radar-avance" role="status" aria-label={modo === 'piloto' ? 'Progreso del piloto' : 'Progreso de la muestra'}>{revisados} de {negocios.length} revisados ·
         {' '}{medida.conPropuesta} de {medida.campos} campos con propuesta automática ({medida.relacionadas} relacionadas) ·
         {' '}correctas {medida.correctas} · incorrectas {medida.incorrectas} · sin revisar {medida.sinRevisar}
         {medida.negociosIncompletos ? ` · ${medida.negociosIncompletos} incompletos` : ''}</span>
     </div>
 
     <div className="radar-disposicion">
-      <nav className="radar-lista" aria-label="Negocios del piloto">
+      <nav className="radar-lista" aria-label={modo === 'piloto' ? 'Negocios del piloto' : 'Negocios de la muestra'}>
         {visibles.map((f) => <button type="button" key={f.n.id} data-id={f.n.id} {...SIN_FOCO}
           className={`radar-fila b-${f.bandeja}${actual?.n.id === f.n.id ? ' activo' : ''}`}
           aria-current={actual?.n.id === f.n.id ? 'true' : undefined} onClick={() => elegir(f.n.id)}>
@@ -541,7 +565,7 @@ export default function RadarDigitalIT1() {
       {actual ? <section ref={zonaFoco} className="radar-foco" aria-label="Investigación del establecimiento">
         <div className="radar-negocio">
           <div>
-            <span className="rotulo">Fila {actual.n.fila} · {TEXTO_BANDEJA[actual.bandeja]}</span>
+            <span className="rotulo">{actual.n.itinerario ? `${actual.n.itinerario} · ` : ''}Fila {actual.n.fila} · {TEXTO_BANDEJA[actual.bandeja]}</span>
             <h2>{actual.n.nombre}</h2>
             <p>{actual.n.direccion}, {actual.n.numero} · {municipio}</p>
           </div>
@@ -646,7 +670,7 @@ export default function RadarDigitalIT1() {
         </div>
         <p className="radar-mensaje" role="status" aria-live="polite">{deshacer?.texto ?? ''} {mensaje}</p>
         {actual.r?.avisos.length ? <p className="radar-falta">Avisos: {actual.r.avisos.join(' · ')}</p> : null}
-      </section> : <p>No hay negocios ocupados para este piloto.</p>}
+      </section> : <p>No hay negocios ocupados disponibles para esta selección.</p>}
     </div>
     {errorGuardado && <p role="alert" className="radar-error">El navegador impidió guardar el borrador. Exporta una copia antes de cerrar.</p>}
   </main>;
