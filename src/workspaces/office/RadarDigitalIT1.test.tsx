@@ -28,11 +28,11 @@ function fixture(){
   return db;
 }
 let db=fixture();
-function Pantalla(){
+function Pantalla({ modo = 'piloto' }: { modo?: 'piloto' | 'campana' } = {}){
   return <FuenteOficinaContext.Provider value={{
     db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],
     soloLectura:true,aplicar:()=>{throw Error('El Radar no debe escribir en el censo');},versionReal:20,
-  }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
+  }}><MemoryRouter><RadarDigitalIT1 modoInicial={modo}/></MemoryRouter></FuenteOficinaContext.Provider>;
 }
 /** Servidor simulado: OpenStreetMap, Wikidata y webs ficticias. */
 let marcas:number[]=[];
@@ -99,6 +99,26 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Piloto 10'}));
     expect(within(screen.getByRole('navigation',{name:'Negocios del piloto'}))
       .getAllByRole('button')).toHaveLength(10);
+  });
+  it('campaña completa: incluye todos los ocupados, filtra itinerario y barre Overture sin red externa',async()=>{
+    db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
+    for(let i=13;i<=76;i++){
+      db.registros['reg'+i]={...db.registros.reg1,id:'reg'+i,itinerarioId:'it2',fila:i+1,
+        datos:{...db.registros.reg1.datos,'Nombre del negocio':'Nuevo negocio 2026 '+i}};
+    }
+    const original=JSON.stringify(db.registros);
+    const red=servidor();
+    render(<Pantalla modo="campana"/>);
+    expect(screen.getByRole('button',{name:'Investigar 75 con Overture'})).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:'IT2'}});
+    expect(screen.getByRole('button',{name:'Investigar 64 con Overture'})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Investigar 64 con Overture'}));
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Barrido local completado'})).toBeDisabled());
+    expect(red).not.toHaveBeenCalled();
+    expect(screen.getByRole('status',{name:'Cobertura de la campaña'})).toHaveTextContent('De 64 establecimientos: 64 consultados en Overture');
+    fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:''}});
+    expect(screen.getByRole('button',{name:'Investigar 11 con Overture'})).toBeInTheDocument();
+    expect(JSON.stringify(db.registros)).toBe(original);
   });
   it('investiga en lote, clasifica en bandejas y no escribe nada en el censo',async()=>{
     const red=servidor();
