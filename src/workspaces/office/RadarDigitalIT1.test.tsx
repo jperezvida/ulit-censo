@@ -5,6 +5,7 @@ import { baseVacia } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import RadarDigitalIT1 from './RadarDigitalIT1';
 import { RITMO_RADAR, guardarResultadosAuto, huellaNegocio } from '../../domain/radarInvestigacion';
+import { CARGA_OVERTURE, capaDesdeJSON } from '../../domain/radarOverture';
 
 vi.mock('../../store/clienteSupabase',()=>({
   clienteServidor:vi.fn(()=>({auth:{getSession:async()=>({data:{session:{access_token:'test-jwt'}}})}})),
@@ -35,6 +36,8 @@ function Pantalla(){
 }
 /** Servidor simulado: OpenStreetMap, Wikidata y webs ficticias. */
 let marcas:number[]=[];
+/** Overture simulado (por defecto vacío: no altera las demás pruebas). */
+let capaOverture:{__fuente:{release:string};lugares:unknown[]}={__fuente:{release:'2026-11-18.0'},lugares:[]};
 function servidor(){
   marcas=[];
   return vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,init)=>{
@@ -64,7 +67,9 @@ async function investigarTodo(){
   await waitFor(()=>expect(screen.getByText(/Investigación terminada/)).toBeInTheDocument());
 }
 
-beforeEach(()=>{localStorage.clear();vi.restoreAllMocks();db=fixture();RITMO_RADAR.nominatimMs=15;});
+beforeEach(()=>{localStorage.clear();vi.restoreAllMocks();db=fixture();RITMO_RADAR.nominatimMs=15;
+  capaOverture={__fuente:{release:'2026-11-18.0'},lugares:[]};
+  CARGA_OVERTURE.descargar=async()=>capaDesdeJSON(capaOverture)!;});
 describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
   it('antes de investigar: 10 negocios, valores del Excel visibles y búsqueda manual preparada',()=>{
     render(<Pantalla/>);
@@ -341,5 +346,51 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     fireEvent.click(fila(1));
     fireEvent.keyDown(document.body,{key:'Enter'});
     expect(avance).toHaveTextContent('correctas 4 · incorrectas 1 · sin revisar 1');
+  });
+
+  it('Overture: propone web, redes y categoría con su nivel; se aceptan con un clic y el censo no cambia',async()=>{
+    capaOverture.lugares=[{id:'f5'.padEnd(32,'0'),n:'Bar Comercio ficticio 5',d:'Calle Inventada, 4',c:0.9,
+      k:'bar',h:['food_and_drink','bar'],w:['https://ficticio5.es/'],s:['https://www.facebook.com/500600700800'],
+      f:[['meta','2026-11-02']],p:[41.3,-4.9]}];
+    const red=servidor();
+    const original=JSON.stringify(db.registros);
+    await investigarTodo();
+    // La web de Overture se analiza (sus redes aparecen); OSM se sigue consultando una vez por negocio.
+    const paginas=red.mock.calls.flatMap(([,init])=>{const c=JSON.parse(String(init?.body));return c.accion==='paginas'?c.urls:[];});
+    expect(paginas).toContain('https://ficticio5.es/');
+    fireEvent.click(fila(5));
+    const filas=within(foco()).getAllByRole('row');
+    expect(filas[1]).toHaveTextContent('ficticio5.es');
+    expect(filas[1]).toHaveTextContent('Coincidencia fiable');
+    expect(within(filas[1]).getByRole('link',{name:'Overture Maps'})).toHaveAttribute('href',expect.stringContaining('openstreetmap.org/?mlat=41.3'));
+    expect(filas[4]).toHaveTextContent('facebook.com/500600700800');
+    const cat=within(foco()).getByRole('group',{name:'Categoría propuesta'});
+    expect(cat).toHaveTextContent('Bares y cafeterías › Bar');
+    fireEvent.click(within(cat).getByRole('button',{name:'Categoría: aceptar propuesta'}));
+    expect(trabajo().reg5.categoria).toMatchObject({valor:'si',id:'c26.H.bares-y-cafeterias.bar'});
+    fireEvent.click(within(filas[1]).getByRole('button',{name:'Web oficial: confirmar propuesta'}));
+    expect(trabajo().reg5.decisiones.web).toMatchObject({valor:'si',url:'https://ficticio5.es/'});
+    expect(JSON.stringify(db.registros)).toBe(original);
+  });
+
+  it('resultados vigentes sin Overture se completan sin repetir OpenStreetMap ni borrar lo anterior',async()=>{
+    capaOverture.lugares=[{id:'f3'.padEnd(32,'0'),n:'Comercio ficticio 3',d:'Calle Inventada, 4',c:0.9,
+      s:['https://www.facebook.com/300300300300'],f:[['meta','2026-11-02']],p:[41.3,-4.9]}];
+    const r=db.registros.reg3;
+    const n={nombre:'Comercio ficticio 3',direccion:'Calle Inventada',numero:'4'};
+    guardarResultadosAuto('c26',{reg3:{huella:huellaNegocio(n),fecha:new Date().toISOString(),avisos:[],analizadas:[],
+      evidencias:[{campo:'instagram',url:'https://www.instagram.com/ficticio3',procedencias:[{fuente:'osm',origen:'https://www.openstreetmap.org/node/3'}],criterios:['osm','nombre','calle']}]}});
+    expect(r).toBeDefined();
+    const red=servidor();
+    render(<Pantalla/>);
+    fireEvent.click(screen.getByRole('button',{name:'Investigar 10 automáticamente'}));
+    await waitFor(()=>expect(screen.getByText(/Investigación terminada/)).toBeInTheDocument());
+    const osm=red.mock.calls.filter(([,init])=>JSON.parse(String(init?.body)).accion==='osm').length;
+    expect(osm).toBe(9); // el negocio 3 no repite OSM
+    fireEvent.click(fila(3));
+    const filas=within(foco()).getAllByRole('row');
+    expect(filas[3]).toHaveTextContent('instagram.com/ficticio3');
+    expect(filas[4]).toHaveTextContent('facebook.com/300300300300');
+    expect(screen.getByRole('button',{name:'Todo investigado'})).toBeDisabled();
   });
 });

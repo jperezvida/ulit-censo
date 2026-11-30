@@ -131,3 +131,11 @@
 .radar-prioridad-excel p {margin:4px 0 0;font-size:12px;line-height:1.55;color:#77664e}
 .radar-prioridad-excel .btn {min-height:40px;white-space:normal;text-align:center}
 @media(max-width:640px) {.radar-prioridad-excel .btn {width:100%;justify-content:center}}
+
+/* Overture: nivel de coincidencia y categoría propuesta */
+.radar-chip.n-fiable { background: #e3f4e8; color: #1d6b38; }
+.radar-chip.n-probable { background: #eaf1fb; color: #24518f; }
+.radar-chip.n-dudosa { background: #fdf1df; color: #8a5300; }
+.radar-categoria { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px; margin: 8px 0; border: 1px solid #e2e7ef; border-radius: 8px; font-size: 13px; }
+.radar-categoria-texto { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-width: 0; }

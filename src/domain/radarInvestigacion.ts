@@ -26,8 +26,9 @@ export const CAMPOS_RADAR: readonly { clave: CampoRadar; etiqueta: string }[] = 
   { clave: 'ventaOnline', etiqueta: 'Venta online' },
 ];
 
-export type FuenteRadar = 'osm' | 'wikidata' | 'web' | 'dominio' | 'manual';
+export type FuenteRadar = 'overture' | 'osm' | 'wikidata' | 'web' | 'dominio' | 'manual';
 export const TEXTO_FUENTE: Record<FuenteRadar, string> = {
+  overture: 'Overture Maps',
   osm: 'OpenStreetMap',
   wikidata: 'Wikidata (marca)',
   web: 'Web analizada',
@@ -35,9 +36,10 @@ export const TEXTO_FUENTE: Record<FuenteRadar, string> = {
   manual: 'Aportado por ti',
 };
 
-export type CriterioRadar = 'nombre' | 'calle' | 'numero' | 'otro-numero' | 'municipio' | 'enlazado' | 'osm' | 'marca' | 'tienda';
+export type CriterioRadar = 'nombre' | 'parcial' | 'calle' | 'numero' | 'otro-numero' | 'municipio' | 'enlazado' | 'osm' | 'marca' | 'tienda';
 export const TEXTO_CRITERIO: Record<CriterioRadar, string> = {
   nombre: 'Mismo nombre',
+  parcial: 'Nombre parecido',
   calle: 'Misma calle',
   numero: 'Mismo número',
   'otro-numero': 'Otro número de portal',
@@ -108,6 +110,67 @@ export function mencionesEnTexto(texto: string, ctx: ContextoNegocio): CriterioR
   if (contiene(nombreCalle(ctx.calle))) res.push('calle');
   if (municipio && plano.includes(` ${municipio} `)) res.push('municipio');
   return res;
+}
+
+// ───────────────────────── Cruce flexible de nombre y dirección ─────────────────────────
+
+const VACIAS_CRUCE = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'en', 'sl', 'sa', 'slu', 'cb', 'sc', 's', 'l', 'c', 'b']);
+/** Tipo de negocio: no identifica por sí solo («Bar», «Bodega», «Heladería»…). */
+const GENERICAS = new Set(['bar', 'restaurante', 'cafeteria', 'cafe', 'tienda', 'comercio', 'peluqueria', 'heladeria',
+  'churreria', 'panaderia', 'farmacia', 'optica', 'bodega', 'taberna', 'meson', 'supermercado', 'hermanos', 'hijos',
+  'pasteleria', 'carniceria', 'fruteria', 'estetica', 'centro', 'taller', 'talleres', 'clinica', 'academia', 'hotel', 'hostal']);
+const TIPOS_VIA_CRUCE = new Set(['calle', 'c', 'cl', 'avenida', 'av', 'avda', 'plaza', 'pl', 'pza', 'paseo', 'ronda',
+  'travesia', 'camino', 'carretera', 'ctra']);
+export function tokensCruce(s: string): string[] {
+  return normalizar(s).replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !VACIAS_CRUCE.has(w));
+}
+export function calleYNumero(direccion: string): { calle: string[]; num: string } {
+  const t = tokensCruce(direccion);
+  return { calle: t.filter((w) => !/^\d+$/.test(w) && !TIPOS_VIA_CRUCE.has(w)), num: t.find((w) => /^\d+$/.test(w)) ?? '' };
+}
+const contenida = (a: string[], b: string[]) => a.length > 0 && a.every((w) => b.includes(w));
+
+/**
+ * Nombre y dirección con tolerancia: tipo de negocio, artículos y tipo de vía no cuentan
+ * («La bodega de la Mejillonera» ≈ «Bar-Restaurante Mejillonera»; «Barrionuevo Antigua» ≈
+ * «Barrionuevo»). Devuelve criterios legibles o null si no hay relación razonable.
+ */
+export function compararNombreDireccion(
+  n: Pick<NegocioPiloto, 'nombre' | 'direccion' | 'numero'>, nombre: string, calle: string[], num: string,
+): CriterioRadar[] | null {
+  const propios = tokensCruce(n.nombre);
+  const distintivos = propios.filter((w) => !GENERICAS.has(w));
+  const a = distintivos.length ? distintivos : propios;
+  const b = tokensCruce(nombre);
+  const comunes = a.filter((w) => b.includes(w) && (w.length >= 3 || /^\d+$/.test(w)));
+  if (!comunes.length) return null;
+  const completo = comunes.length === a.length;
+  const c = calleYNumero(n.direccion);
+  const numero = n.numero.match(/\d+/)?.[0] ?? c.num;
+  const misma = contenida(c.calle, calle) || contenida(calle, c.calle);
+  // Un número distinto en el nombre («Sucursal 1» / «Sucursal 2») indica otro establecimiento.
+  const esNum = (w: string) => /^\d+$/.test(w);
+  if ([...a.filter((w) => !b.includes(w)), ...b.filter((w) => !propios.includes(w))].some(esNum)) return null;
+  // Nombre parcial: solo en el mismo portal (variante del rótulo); en otro sitio es ruido.
+  if (!completo && !(misma && numero && numero === num)) return null;
+  const criterios: CriterioRadar[] = [completo ? 'nombre' : 'parcial'];
+  if (misma) {
+    criterios.push('calle');
+    if (numero && num) criterios.push(numero === num ? 'numero' : 'otro-numero');
+  }
+  return criterios;
+}
+
+export type NivelCoincidencia = 'fiable' | 'probable' | 'dudosa';
+export const TEXTO_COINCIDENCIA: Record<NivelCoincidencia, string> = {
+  fiable: 'Coincidencia fiable', probable: 'Coincidencia probable', dudosa: 'Coincidencia dudosa',
+};
+/** Fiable: nombre, calle y número. Probable: nombre y calle (o municipio). Dudosa: el resto. */
+export function nivelCoincidencia(criterios: CriterioRadar[]): NivelCoincidencia {
+  const c = new Set(criterios);
+  if (!c.has('nombre') || c.has('otro-numero') || c.has('marca')) return 'dudosa';
+  if (c.has('calle') && c.has('numero')) return 'fiable';
+  return c.has('calle') || c.has('municipio') ? 'probable' : 'dudosa';
 }
 
 // ───────────────────────── OpenStreetMap ─────────────────────────
@@ -223,16 +286,13 @@ export interface CoincidenciaOSM { lugar: LugarOSM; criterios: CriterioRadar[] }
 export function emparejarOSM(n: Pick<NegocioPiloto, 'nombre' | 'direccion' | 'numero'>, lugares: LugarOSM[]): CoincidenciaOSM[] {
   const res: CoincidenciaOSM[] = [];
   for (const lugar of lugares) {
-    if (!nombresEquivalentes(n.nombre, lugar.nombre) && !(lugar.marca && nombresEquivalentes(n.nombre, lugar.marca))) continue;
-    const criterios: CriterioRadar[] = ['osm', 'nombre'];
-    if (lugar.calle && mismaCalle(n.direccion, lugar.calle)) {
-      criterios.push('calle');
-      const a = numeroDe(n.numero);
-      const b = numeroDe(lugar.numero ?? '');
-      // Mismo nombre y calle pero otro portal: puede ser otro establecimiento (sucursal u homónimo).
-      if (a && b) criterios.push(a === b ? 'numero' : 'otro-numero');
-    }
-    res.push({ lugar, criterios });
+    // Mismo cruce flexible que Overture; mismo nombre y calle con otro portal → «otro-numero» (homónimo o sucursal).
+    const calle = calleYNumero(lugar.calle ?? '').calle;
+    const num = numeroDe(lugar.numero ?? '');
+    const c = compararNombreDireccion(n, lugar.nombre, calle, num)
+      ?? (lugar.marca ? compararNombreDireccion(n, lugar.marca, calle, num) : null);
+    if (!c) continue;
+    res.push({ lugar, criterios: ['osm', ...c] });
   }
   // shortcut: con más de 2 homónimos se muestran los 2 mejores; si hiciera falta, buscar a mano.
   const peso = (c: CoincidenciaOSM) => c.criterios.length - (c.criterios.includes('otro-numero') ? 3 : 0);
@@ -346,8 +406,24 @@ export interface ServiciosRadar {
   /** Análisis de hasta 4 webs públicas; las que fallan se devuelven en `fallos`. */
   paginas(urls: string[], ctx: ContextoNegocio): Promise<{ paginas: PaginaRadar[]; fallos: { url: string; error: string }[] }>;
 }
+/** Propuesta de categoría (p. ej. de Overture) en el vocabulario del catálogo oficial 2026. */
+export interface CategoriaRadar {
+  /** Actividad del catálogo oficial 2026; vacío si la categoría de la fuente no tiene equivalente. */
+  id: string; etiqueta: string;
+  /** Categoría original de la fuente (p. ej. basic_category de Overture). */
+  overture: string;
+  nivel: NivelCoincidencia; origen: string; detalle: string;
+}
+/** Fuente precalculada en el navegador (Overture): no la usa el servidor. */
+export interface AporteExterno {
+  fuente: string; evidencias: EvidenciaRadar[]; webs: { url: string; origen: string }[];
+  marcasWd: string[]; cadena: boolean; avisos: string[]; categoria?: CategoriaRadar;
+}
 export interface ResultadoAuto {
   huella: string; fecha: string; evidencias: EvidenciaRadar[]; avisos: string[];
+  /** Versión de Overture consultada (p. ej. «Overture 2026-11-18.0»). */
+  overture?: string;
+  categoria?: CategoriaRadar;
   /**
    * Fuentes que NO se pudieron consultar. «Sin evidencias» solo vale si está vacío: no haber podido
    * consultar una fuente no es lo mismo que no haber encontrado nada.
@@ -375,26 +451,27 @@ export function resultadoVigente(r: ResultadoAuto | undefined, n: NegocioPiloto,
 export async function investigarNegocio(
   n: NegocioPiloto, municipio: string, lugares: LugarOSM[], marcas: Map<string, MarcaWikidata>,
   servicios: Pick<ServiciosRadar, 'paginas'>, webManual?: string, fuentesFallidas: string[] = [],
-  yaAnalizadas: string[] = [],
+  yaAnalizadas: string[] = [], aporte?: AporteExterno,
 ): Promise<ResultadoAuto> {
   const coincidencias = emparejarOSM(n, lugares);
-  // Cadena o franquicia: por el Excel/la revisión de franquicias o por la marca en OpenStreetMap.
-  const cadena = !!n.cadena || coincidencias.some((c) => c.lugar.marca || c.lugar.marcaWd);
-  const ev: EvidenciaRadar[] = coincidencias.flatMap(evidenciasOSM);
-  for (const c of coincidencias) {
-    const m = c.lugar.marcaWd && marcas.get(c.lugar.marcaWd);
+  // Cadena o franquicia: por el Excel/la revisión de franquicias o por la marca en OSM u Overture.
+  const cadena = !!n.cadena || !!aporte?.cadena || coincidencias.some((c) => c.lugar.marca || c.lugar.marcaWd);
+  const ev: EvidenciaRadar[] = [...(aporte?.evidencias ?? []), ...coincidencias.flatMap(evidenciasOSM)];
+  for (const id of new Set([...coincidencias.flatMap((c) => c.lugar.marcaWd ? [c.lugar.marcaWd] : []), ...(aporte?.marcasWd ?? [])])) {
+    const m = marcas.get(id);
     if (m) ev.push(...evidenciasMarca(m));
   }
   const fuenteDe = new Map<string, { fuente: FuenteRadar; origen?: string }>();
   for (const e of ev) if (e.campo === 'web' && e.procedencias[0].fuente === 'osm') {
     fuenteDe.set(e.url, { fuente: 'osm', origen: e.procedencias[0].origen });
   }
+  for (const w of aporte?.webs ?? []) if (!fuenteDe.has(w.url)) fuenteDe.set(w.url, { fuente: 'overture', origen: w.origen });
   const manual = webSegura(webManual);
   if (manual && !fuenteDe.has(manual)) fuenteDe.set(manual, { fuente: 'manual' });
   // Solo se deducen dominios si ninguna fuente declara una web: ahorra peticiones y falsos positivos.
   if (!fuenteDe.size) for (const d of dominiosProbables(n.nombre)) fuenteDe.set(d, { fuente: 'dominio' });
   const urls = [...fuenteDe.keys()].slice(0, 4).filter((u) => !yaAnalizadas.includes(u));
-  const avisos: string[] = [];
+  const avisos: string[] = [...(aporte?.avisos ?? [])];
   const incompleto = [...fuentesFallidas];
   if (urls.length) {
     let r: Awaited<ReturnType<ServiciosRadar['paginas']>>;
@@ -429,6 +506,8 @@ export async function investigarNegocio(
   }
   return {
     huella: huellaNegocio(n), fecha: new Date().toISOString(), evidencias: unirEvidencias(ev), avisos,
+    ...(aporte ? { overture: aporte.fuente } : {}),
+    ...(aporte?.categoria ? { categoria: aporte.categoria } : {}),
     ...(incompleto.length ? { incompleto } : {}),
     analizadas: [...new Set([...yaAnalizadas, ...urls])].slice(0, 12),
   };
@@ -447,6 +526,8 @@ export async function completarConOSM(
     (r.incompleto ?? []).filter((x) => !esFalloOSM(x) && x !== 'Web declarada'), r.analizadas ?? []);
   return {
     ...nuevo,
+    ...(r.overture ? { overture: r.overture } : {}),
+    ...(r.categoria ? { categoria: r.categoria } : {}),
     evidencias: unirEvidencias([...r.evidencias, ...nuevo.evidencias]),
     avisos: [...new Set([...r.avisos, ...nuevo.avisos])].slice(0, 8),
   };
@@ -478,12 +559,15 @@ const sinBarra = (u: string) => u.replace(/\/+$/, '').replace(/^https:\/\/www\./
 // ───────────────────────── Decisiones humanas ─────────────────────────
 
 export interface DecisionRadar { valor: 'si' | 'no'; url?: string; fecha: string; manual?: boolean }
+/** Aceptar o descartar la categoría propuesta. Solo borrador del Radar: no toca el censo. */
+export interface DecisionCategoria { valor: 'si' | 'no'; id: string; etiqueta: string; fecha: string }
 export interface TrabajoRadar {
   decisiones: Partial<Record<CampoRadar, DecisionRadar>>;
   /** Claves «campo|url» de coincidencias que NO corresponden al establecimiento. */
   descartadas: string[];
   /** Webs o perfiles aportados que aún no se han confirmado (p. ej. del piloto anterior). */
   manuales: Partial<Record<CampoRadar, string>>;
+  categoria?: DecisionCategoria;
   estado: 'pendiente' | 'revisado';
   actualizado: string;
 }
@@ -656,6 +740,10 @@ function trabajoValido(dato: unknown): TrabajoRadar | null {
     const limpia = esCampo(campo) ? urlCampo(campo, url) : null;
     if (limpia && esCampo(campo)) t.manuales[campo] = limpia;
   }
+  const cat = d.categoria as Partial<DecisionCategoria> | undefined;
+  if (cat && (cat.valor === 'si' || cat.valor === 'no') && typeof cat.id === 'string' && typeof cat.etiqueta === 'string') {
+    t.categoria = { valor: cat.valor, id: cat.id.slice(0, 120), etiqueta: cat.etiqueta.slice(0, 200), fecha: fechaValida(cat.fecha) ? cat.fecha! : '' };
+  }
   t.estado = d.estado === 'revisado' ? 'revisado' : 'pendiente';
   t.actualizado = fechaValida(d.actualizado) ? d.actualizado! : '';
   return t;
@@ -732,9 +820,20 @@ function evidenciaValida(dato: unknown): EvidenciaRadar | null {
   };
 }
 /** Revalida un resultado (recibido del servidor o leído del navegador) antes de usarlo. */
+function categoriaValida(c: Partial<CategoriaRadar> | undefined): CategoriaRadar | null {
+  if (!c || typeof c.overture !== 'string' || !webSegura(c.origen)) return null;
+  const nivel = (['fiable', 'probable', 'dudosa'] as const).find((x) => x === c.nivel);
+  if (!nivel) return null;
+  const t = (v: unknown, max: number) => typeof v === 'string' ? v.slice(0, max) : '';
+  return { id: t(c.id, 120), etiqueta: t(c.etiqueta, 200), overture: c.overture.slice(0, 80), nivel,
+    origen: webSegura(c.origen)!, detalle: t(c.detalle, 200) };
+}
 export function sanearResultado(r: Partial<ResultadoAuto> | null | undefined): ResultadoAuto | null {
   if (!r || typeof r.huella !== 'string' || !fechaValida(r.fecha) || !Array.isArray(r.evidencias)) return null;
+  const categoria = categoriaValida(r.categoria);
   return {
+    ...(typeof r.overture === 'string' ? { overture: r.overture.slice(0, 40) } : {}),
+    ...(categoria ? { categoria } : {}),
     huella: r.huella.slice(0, 600), fecha: r.fecha!,
     evidencias: r.evidencias.map(evidenciaValida).filter((e): e is EvidenciaRadar => !!e).slice(0, 60),
     avisos: Array.isArray(r.avisos) ? r.avisos.filter((a): a is string => typeof a === 'string').map((a) => a.slice(0, 200)).slice(0, 8) : [],
@@ -769,7 +868,8 @@ const celda = (v: string) => {
 /** CSV para revisar o integrar después: valor del Excel, propuesta confirmada y evidencia. */
 export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar): string {
   const cab = ['Fila', 'Nombre', 'Dirección', 'Investigación',
-    ...CAMPOS_RADAR.flatMap((c) => [`${c.etiqueta} · Excel`, `${c.etiqueta} · Radar`, `${c.etiqueta} · Evidencia`])];
+    ...CAMPOS_RADAR.flatMap((c) => [`${c.etiqueta} · Excel`, `${c.etiqueta} · Radar`, `${c.etiqueta} · Evidencia`]),
+    'Categoría propuesta · Radar'];
   const sn = (v: string) => v.trim() === '1' ? 'Sí' : v.trim() === '0' ? 'No' : '';
   const filas = negocios.map((n) => {
     const t = trabajos[n.id] ?? trabajoVacio();
@@ -777,7 +877,8 @@ export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar): st
       ...CAMPOS_RADAR.flatMap((c) => {
         const d = t.decisiones[c.clave];
         return [sn(n.datosExcel[c.clave]), d ? (d.valor === 'si' ? 'Sí' : 'No') : 'Sin comprobar', d?.url ?? ''];
-      })];
+      }),
+      t.categoria?.valor === 'si' ? t.categoria.etiqueta : ''];
   });
   return '﻿' + [cab, ...filas].map((f) => f.map(celda).join(';')).join('\r\n');
 }
