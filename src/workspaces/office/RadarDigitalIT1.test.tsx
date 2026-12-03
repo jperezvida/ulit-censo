@@ -559,10 +559,12 @@ describe('Radar Digital · guardado oficial ágil (0018–0020)',()=>{
   it('pide volver a introducir una métrica si la versión del censo cambió', async () => {
     vi.mocked(capacidadDigitalReal).mockResolvedValue({ ...V2, metricas: true });
     db.revisionesDigitalRegistros = { reg1: revision(1, { googleBusiness: { valor: 'si' } }) };
-    const { rerender } = render(<Real/>);
+    const aplicar = vi.fn();
+    vi.mocked(guardarDigitalReal).mockClear();
+    const { rerender } = render(<Real aplicar={aplicar}/>);
     const resenas = await screen.findByRole('textbox', { name: 'Nº de reseñas' });
     fireEvent.change(resenas, { target: { value: '25' } });
-    rerender(<Real version={21}/>);
+    rerender(<Real aplicar={aplicar} version={21}/>);
     expect(screen.getByRole('textbox', { name: 'Nº de reseñas' })).toHaveValue('');
     expect(screen.getByText(/El censo cambió mientras editabas las métricas/)).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: 'Enter' });
