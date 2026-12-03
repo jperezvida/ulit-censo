@@ -213,6 +213,31 @@ export async function handler(req:Request):Promise<Response> {
     const proveedor=proveedorNominatim();
     if(!proveedor) return respuesta(503,{error:'La consulta a OpenStreetMap está desactivada en este despliegue.'});
     tarea=async()=>respuesta(200,{lugares:await lugaresNominatim(proveedor,nombre,municipio!,provincia??undefined)});
+  } else if(accion==='google-place-id'){
+    // Solo consultas individuales y restringidas al municipio del censo; nunca detalles de pago.
+    const nombre=texto(body.nombre,200);
+    const direccion=texto(body.direccion,200);
+    const numero=texto(body.numero,40);
+    if(!nombre || nombre.length<2 || direccion===null || numero===null ||
+       /[\u0000-\u001f\u007f]/.test(nombre+direccion+numero))
+      return respuesta(400,{error:'Identidad del establecimiento no válida.'});
+    tarea=async()=>{
+      const clave=process.env.RADAR_GOOGLE_PLACES_KEY?.trim();
+      if(!clave) return respuesta(503,{error:'Google Places todavía no está configurado. Puedes usar Buscar en Maps.'});
+      const r=await fetch('https://places.googleapis.com/v1/places:searchText',{
+        method:'POST', redirect:'error',
+        headers:{'content-type':'application/json','X-Goog-Api-Key':clave,'X-Goog-FieldMask':'places.id'},
+        body:JSON.stringify({textQuery:[nombre,direccion,numero,'Medina del Campo, Valladolid, España'].filter(Boolean).join(' '),
+          languageCode:'es',regionCode:'ES',pageSize:5}),
+        signal:AbortSignal.timeout(8000),
+      }).catch(()=>null);
+      // Nunca devolver mensajes del proveedor que puedan contener secretos ni detalles facturables.
+      if(!r?.ok) return respuesta(r?.status===429?429:502,{error:'Google Places no disponible. Revisa la configuración o usa Buscar en Maps.'});
+      const data=await r.json().catch(()=>null) as {places?:{id?:unknown}[]}|null;
+      if(!data || (data.places!==undefined && !Array.isArray(data.places))) return respuesta(502,{error:'Respuesta no válida de Google Places.'});
+      const ids=[...new Set((data.places??[]).flatMap(p=>typeof p?.id==='string' && /^[A-Za-z0-9_-]{1,512}$/.test(p.id)?[p.id]:[]))].slice(0,5);
+      return respuesta(200,{ids});
+    };
   } else if(accion==='marcas'){
     const ids=Array.isArray(body.ids)?body.ids.filter((x):x is string=>typeof x==='string'&&/^Q\d{1,10}$/.test(x)):[];
     if(!ids.length||ids.length>40) return respuesta(400,{error:'Indica entre 1 y 40 marcas.'});
