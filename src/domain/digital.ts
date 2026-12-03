@@ -72,7 +72,7 @@ export const GRUPOS_DIGITALES: { titulo: string; variables: VariableDigital[] }[
  * cualquier otra respuesta) dejan el total sin determinar. «Sin información» NUNCA cuenta como «No».
  */
 export const REDES_CONTABLES: VariableDigital[] = ['instagram', 'facebook', 'twitter'];
-export function numeroRedes(rev: RevisionDigital | undefined): number | null {
+export function numeroRedes(rev: Pick<RevisionDigital, 'datos'> | undefined): number | null {
   let n = 0;
   for (const v of REDES_CONTABLES) {
     const r = rev?.datos[v]?.respuesta ?? 'pendiente';
@@ -84,10 +84,10 @@ export function numeroRedes(rev: RevisionDigital | undefined): number | null {
 
 export const DEF_VARIABLE: Record<VariableDigital, DefVariable> = Object.fromEntries(VARIABLES_DIGITALES.map((v) => [v.id, v])) as Record<VariableDigital, DefVariable>;
 
-const resp = (r: RevisionDigital | undefined, v: VariableDigital): Respuesta => r?.datos[v]?.respuesta ?? 'pendiente';
+const resp = (r: Pick<RevisionDigital, 'datos'> | undefined, v: VariableDigital): Respuesta => r?.datos[v]?.respuesta ?? 'pendiente';
 
 /** ¿Se exige esta variable con las respuestas actuales? */
-export function esExigible(rev: RevisionDigital | undefined, v: VariableDigital): boolean {
+export function esExigible(rev: Pick<RevisionDigital, 'datos'> | undefined, v: VariableDigital): boolean {
   const def = DEF_VARIABLE[v];
   if (!def.obligatoria) return false;
   if (def.depende && resp(rev, def.depende) !== 'si') return false;

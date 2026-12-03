@@ -1,3 +1,4 @@
+import { estadoMetrica, METRICAS_DIGITALES, padreMetrica } from './metricasDigitalesRegistro';
 import type { CampoDigitalRegistro, DecisionDigitalRegistro, RevisionDigitalRegistro } from './types';
 import type { BaseDatos } from './db';
 import { auditarRevisionGeneral, datoRevisionGeneral, type FilaRevisionGeneral } from './revisionGeneral';
@@ -73,10 +74,23 @@ export function textoDecisionDigital(d?: DecisionDigitalRegistro): string {
 /** Decisiones que exigen la 0019 en el servidor («sí» sin enlace o búsqueda marcada). */
 export const requiereV2 = (d: DecisionDigitalRegistro) => d.valor === 'si' && (!d.url || d.tipo === 'busqueda');
 
-export function digitalRegistroCompleta(r?: RevisionDigitalRegistro): boolean {
+export function progresoDigitalRegistro(r?: Pick<RevisionDigitalRegistro, 'decisiones'>) {
   const d = decisionesDigitalValidas(r?.decisiones);
-  return CAMPOS_DIGITAL_REGISTRO.every(c => !!d[c]);
+  const presenciasCompletas = Object.keys(d).length === CAMPOS_DIGITAL_REGISTRO.length;
+  let guardados = Object.keys(d).length;
+  let exigibles: number = CAMPOS_DIGITAL_REGISTRO.length;
+  for (const campo of METRICAS_DIGITALES) {
+    const padre = padreMetrica(campo);
+    if (d[padre]?.valor !== 'si') continue;
+    const estado = estadoMetrica(r?.decisiones ?? {}, campo);
+    if (estado === 'no-aplica') continue;
+    exigibles++;
+    if (estado !== 'pendiente') guardados++;
+  }
+  return { guardados, exigibles, presenciasCompletas, completa: guardados === exigibles };
 }
+
+export const digitalRegistroCompleta = (r?: RevisionDigitalRegistro) => progresoDigitalRegistro(r).completa;
 
 /** Revisión por fila: jamás deduce ausencia de un fallo ni incrementa el contador físico. */
 export function prepararDigitalRegistros(db: BaseDatos, campanaId: string) {
@@ -85,6 +99,6 @@ export function prepararDigitalRegistros(db: BaseDatos, campanaId: string) {
     .filter(f => f.estado === 'ocupado' && !!f.nombre.trim())
     .map(f => {
       const revision = revisionDigitalRegistroVigente(db, f, campanaId);
-      return { fila: f, revision, completa: digitalRegistroCompleta(revision) };
+      return { fila: f, revision, ...progresoDigitalRegistro(revision) };
     });
 }

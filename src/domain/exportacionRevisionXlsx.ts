@@ -38,7 +38,7 @@ export async function generarXlsxRevisionGeneral(datos: ExportacionRevisionGener
     cabecera === 'Dirección' || cabecera === 'Nombre del negocio' ? 36 :
       cabecera === 'Descripción' ? 32 : cabecera === 'Subgrupo de actividad' ? 27 : 18));
   estiloHoja(traza, cabecerasTraza, cabecerasTraza.map((cabecera) =>
-    cabecera.includes('Valores originales') || cabecera.includes('Motivo') ? 42 :
+    cabecera.includes('Valores originales') || cabecera.includes('Motivo') || cabecera.includes('Métricas digitales') ? 42 :
       cabecera.includes('Incidencias') || cabecera.includes('Campos corregidos') ? 34 : 24));
 
   for (const registro of datos.filas) {
@@ -71,6 +71,11 @@ export async function generarXlsxRevisionGeneral(datos: ExportacionRevisionGener
   resumen.mergeCells('A13:B13');
   resumen.getCell('A13').alignment = { wrapText: true };
   resumen.getRow(13).height = 35;
+
+  if (datos.resumen.digitalCompleta !== undefined) {
+    resumen.addRow(['Filas con revisión digital completa', datos.resumen.digitalCompleta]);
+    resumen.addRow(['Filas con Nº redes calculado oficialmente', datos.resumen.redesCalculadas ?? 0]);
+  }
 
   const buffer = await wb.xlsx.writeBuffer();
   return new Uint8Array(buffer as ArrayBuffer);
