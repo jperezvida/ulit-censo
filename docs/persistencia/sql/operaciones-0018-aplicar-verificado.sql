@@ -16,29 +16,29 @@ begin
   perform pg_catalog.set_config('request.jwt.claims', pg_catalog.jsonb_build_object('sub', v, 'role', 'authenticated')::text, true);
 end $id$;
 
--- 1 · Migraciones anteriores instaladas y 0018 aún no instalada; espacio en estado seguro.
+-- 1 · Dependencias vigentes instaladas y 0018 aún no instalada; espacio en estado seguro.
 do $previas$
 declare e ulit_censo.espacio; f text;
 begin
+  -- La 0010 fue una propuesta no instalada en producción. La Fase 1 vigente
+  -- corresponde a la RPC específica 0015, cuyo cuerpo se ha contrastado con el servidor.
+  -- Se comprueban firmas exactas de las operaciones realmente instaladas y dependencias de 0018.
   foreach f in array array[
     'public.ulit_censo_crear_copia(text,text)',
     'public.ulit_censo_leer_parte(text,bigint,text,text,integer)',
-    'public.ulit_censo_revision_general_2026(text,text,bigint,text,jsonb,text)',
-    'public.ulit_censo_fachada_2026',
-    'public.ulit_censo_revision_fase1_2026',
-    'public.ulit_censo_categorizar_it1_2026',
-    'public.ulit_censo_franquicias_it1_2026(text,text,bigint,text[],text)'] loop
-    if f like '%(%' then
-      if pg_catalog.to_regprocedure(f) is null and not exists(select 1 from pg_catalog.pg_proc p
-         join pg_catalog.pg_namespace n on n.oid=p.pronamespace
-         where n.nspname||'.'||p.proname=pg_catalog.split_part(f,'(',1)) then
-        raise exception '0018 · falta una migración anterior: %', f;
-      end if;
-    elsif not exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
-       where n.nspname||'.'||p.proname=f) then
-      raise exception '0018 · falta una migración anterior: %', f;
+    'public.ulit_censo_fachada_2026(text,text,bigint,text,text)',
+    'public.ulit_censo_revision_fase1_2026(text,text,bigint,text,text)',
+    'public.ulit_censo_categorizar_it1_2026(text,text,bigint,text,jsonb)',
+    'public.ulit_censo_franquicias_it1_2026(text,text,bigint,text[],text)',
+    'ulit_censo.aplicar_interno(ulit_censo.miembro,text,bigint,text,jsonb)'] loop
+    if pg_catalog.to_regprocedure(f) is null then
+      raise exception '0018 · falta una dependencia vigente: %', f;
     end if;
   end loop;
+  if not ulit_censo.coleccion_valida('correccionesRegistros')
+    or not ulit_censo.coleccion_valida('revisionesCategoriaRegistros') then
+    raise exception '0018 · faltan colecciones de revisión vigentes';
+  end if;
   if not ulit_censo.coleccion_valida('revisionesFranquiciaRegistros') then
     raise exception '0018 · la 0017 no está instalada (colección de franquicias)';
   end if;
