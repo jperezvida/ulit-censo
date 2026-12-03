@@ -6,6 +6,7 @@ import { clienteServidor } from '../../store/clienteSupabase';
 import { AlmacenSupabase } from '../../store/almacenSupabase';
 import { conTiempoMaximo } from '../../store/conTiempoMaximo';
 import { leerEspacioPaginado, LecturaPaginadaNoDisponible } from '../../store/lecturaPaginada';
+import type { CambioDigitalReal } from '../../store/revisionDigitalReal';
 import type { CambioRevisionGeneralReal } from '../../store/revisionGeneralReal';
 import { guardarCategoriaIT1, type CambioCategoriaIT1 } from '../../store/categoriaIT1Real';
 import { crearColaCategoriaIT1, type DecisionCategoriaIT1,
@@ -152,6 +153,14 @@ export default function AplicacionUnica() {
     });
   }, []);
 
+  const aplicarRevisionDigitalReal = useCallback((cambio: CambioDigitalReal) => {
+    setLectura(anterior => {
+      if (!anterior || anterior.version + (cambio.sinCambios ? 0 : 1) !== cambio.version || !anterior.db.registros[cambio.registroId]) return anterior;
+      return { ...anterior, version: cambio.version, db: { ...anterior.db,
+        revisionesDigitalRegistros: { ...(anterior.db.revisionesDigitalRegistros ?? {}), [cambio.registroId]: cambio.revision } } };
+    });
+  }, []);
+
   const aplicarRevisionCategoriaReal = useCallback((cambio: CambioCategoriaIT1) => {
     setLectura((anterior) => {
       if (!anterior || anterior.version + 1 !== cambio.version
@@ -222,12 +231,12 @@ export default function AplicacionUnica() {
   const fuente = useMemo(() => lectura && actual ? ({
     db: lectura.db, campanaId: actual, personaId: lectura.personaId,
     roles: [lectura.rol] as Rol[], soloLectura: true as const,
-    versionReal: lectura.version, elegirCampana: setCampanaId, recargarReal: recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal,
+    versionReal: lectura.version, elegirCampana: setCampanaId, recargarReal: recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1,
     // Ninguna escritura genérica sobre datos auténticos. IT1/2026 utiliza RPC específica.
     aplicar: () => false,
-  }) : null, [lectura, actual, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal,
+  }) : null, [lectura, actual, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1]);
 

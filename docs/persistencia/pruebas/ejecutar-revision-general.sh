@@ -32,4 +32,8 @@ q -f "$SQL/20261116_0016_categorizar_it1_2026.sql"
 q -f "$P/categorizar_it1_2026.sql"
 q -f "$SQL/20261125_0017_franquicias_it1_2026.sql"
 q -f "$P/franquicias_it1_2026.sql"
-echo '✓ Fase 1, categorización y franquicias: migraciones 0010–0017 verificadas en PostgreSQL 17 aislado'
+q -f "$SQL/20261130_0018_revision_digital_registros_2026.sql"
+q -f "$P/revision_digital_2026.sql"
+q -f "$SQL/20261203_0019_revision_digital_v2_2026.sql"
+q -f "$P/revision_digital_v2_2026.sql"
+echo '✓ Fase 1, categorización, franquicias y revisión digital: migraciones 0010–0019 verificadas en PostgreSQL 17 aislado'

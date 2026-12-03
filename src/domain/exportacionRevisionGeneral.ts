@@ -1,5 +1,6 @@
 import type { BaseDatos } from './db';
-import type { RevisionCategoriaRegistro, RevisionFranquiciaRegistro } from './types';
+import type { CampoDigitalRegistro, RevisionCategoriaRegistro, RevisionFranquiciaRegistro, RevisionDigitalRegistro } from './types';
+import { decisionesDigitalValidas, digitalRegistroCompleta, revisionDigitalRegistroVigente, textoDecisionDigital } from './revisionDigitalRegistros';
 import { CLAVES_CATEGORIA } from './revisionCategoriaIT1';
 import { auditarRevisionGeneral, datoRevisionGeneral, nombreEsMarcaDeVacio, type FilaRevisionGeneral } from './revisionGeneral';
 import { PERFIL_ITINERARIO_28 } from './xlsx/perfilesImportacion';
@@ -25,6 +26,14 @@ export const COLUMNAS_REVISION_GENERAL_2026 = [
   'ULIT · Fecha revisión categoría',
   'ULIT · Revisión franquicia',
   'ULIT · Fecha revisión franquicia',
+  'ULIT · Revisión digital (6 campos)',
+  'ULIT · Fecha revisión digital',
+  'ULIT · Web confirmada',
+  'ULIT · Ficha Google confirmada',
+  'ULIT · Instagram confirmado',
+  'ULIT · Facebook confirmado',
+  'ULIT · X confirmado',
+  'ULIT · Venta online confirmada',
 ] as const;
 
 export interface ExportacionRevisionGeneral {
@@ -41,14 +50,17 @@ export interface ExportacionRevisionGeneral {
   };
 }
 
-function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegistro, franquicia?: RevisionFranquiciaRegistro): Record<string, string> {
+function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegistro, franquicia?: RevisionFranquiciaRegistro, digital?: RevisionDigitalRegistro): Record<string, string> {
   const valores = f.correccion?.valores;
   const salida: Record<string, string> = {};
   const cambiados: string[] = [];
+  const digitales = decisionesDigitalValidas(digital?.decisiones);
   for (const col of PERFIL_ITINERARIO_28.columnas) {
     const original = datoRevisionGeneral(f.registro, col.clave);
     const efectivo = datoRevisionGeneral(f.registro, col.clave, valores);
-    const corregido = f.estado === 'ocupado' && col.clave === 'franquicia'
+    const decisionDigital = digitales[col.clave as CampoDigitalRegistro];
+    const corregido = f.estado === 'ocupado' && decisionDigital ? (decisionDigital.valor === 'si' ? '1' : '0')
+      : f.estado === 'ocupado' && col.clave === 'franquicia'
       && (franquicia?.estado === 'aceptada' || franquicia?.estado === 'corregida')
       ? (franquicia.respuesta === 'si' ? '1' : '0')
       : f.estado === 'ocupado' && !!categoria
@@ -82,6 +94,14 @@ function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegi
     : franquicia?.estado === 'rechazada' ? 'Rechazada (pendiente)'
     : 'Pendiente de revisión';
   salida['ULIT · Fecha revisión franquicia'] = franquicia?.fecha ?? '';
+  salida['ULIT · Revisión digital (6 campos)'] = f.estado !== 'ocupado' ? 'No aplica' : digitalRegistroCompleta(digital) ? '6 de 6 confirmados' : Object.keys(digitales).length + ' de 6 confirmados';
+  salida['ULIT · Fecha revisión digital'] = digital?.fecha ?? '';
+  const etiquetas = { web:'Web confirmada', googleBusiness:'Ficha Google confirmada', instagram:'Instagram confirmado', facebook:'Facebook confirmado', twitter:'X confirmado', ventaOnline:'Venta online confirmada' } as const;
+  for (const campo of Object.keys(etiquetas) as CampoDigitalRegistro[]) {
+    const d = digitales[campo];
+    // Pendiente ≠ «No tiene» ≠ no aplica (local vacío): nunca una celda vacía ambigua.
+    salida['ULIT · ' + etiquetas[campo]] = f.estado !== 'ocupado' ? 'No aplica' : d ? textoDecisionDigital(d) : 'Pendiente de comprobar';
+  }
   return salida;
 }
 
@@ -104,7 +124,8 @@ export function exportarRevisionGeneral(
       db.revisionesCategoriaRegistros?.[fila.id]?.campanaId === campanaId
         ? db.revisionesCategoriaRegistros[fila.id] : undefined,
       db.revisionesFranquiciaRegistros?.[fila.id]?.campanaId === campanaId
-        ? db.revisionesFranquiciaRegistros[fila.id] : undefined)),
+        ? db.revisionesFranquiciaRegistros[fila.id] : undefined,
+      revisionDigitalRegistroVigente(db, fila, campanaId))),
     resumen: {
       filas: auditadas.length,
       vacios: auditadas.filter((f) => f.estado === 'vacio').length,

@@ -53,7 +53,7 @@ export default function PanelItinerarios() {
 
       <div className="ofi-tarjetas">
         {its.map((r) => (
-          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onCategorizarIT1={() => nav('/oficina/categoria-it1')} onFranquiciaIT1={() => nav('/oficina/franquicia-it1')} onRadarDigitalIT1={() => nav('/oficina/radar-digital-it1')} />
+          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onCategorizarIT1={() => nav('/oficina/categoria-it1')} onFranquiciaIT1={() => nav('/oficina/franquicia-it1')} onRadarDigitalIT1={() => nav(`/oficina/radar-digital-it1?it=${encodeURIComponent(r.codigo)}`)} />
         ))}
       </div>
 
@@ -109,14 +109,18 @@ function TarjetaItinerario({ r, quien, onAbrir, onCategorizarIT1, onFranquiciaIT
         onClick={() => r.codigo === 'IT1'
           ? onCategorizarIT1()
           : onAbrir('?tarea=categorizacion&filtro=pendientes')} />}
-      <Progreso titulo="Presencia digital" c={r.digital} icono={<Globe size={13} />} onClick={() => onAbrir('?tarea=digital&filtro=pendientes')} />
-      {r.codigo === 'IT1' && r.categorizacionExcel && <div className="muted"
-        style={{ fontSize: 12, padding: '3px 0 9px' }}>
-        <button type="button" className="btn s fantasma" onClick={onRadarDigitalIT1}>
-          <Globe size={13}/> Abrir Radar Digital · todos los negocios
-        </button>
-        <span style={{ display:'block', fontSize: 11 }}>Incluye todos los itinerarios. Resultados provisionales; no cuentan como revisión digital del censo.</span>
-      </div>}
+      {r.digitalExcel ? <>
+        <Progreso titulo="Revisión digital guardada (6 campos por registro)" c={r.digitalExcel} icono={<Globe size={13}/>} onClick={onRadarDigitalIT1}/>
+        <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>
+          Presencia digital de locales físicos: <b>{fmt(r.digital.hechos)} de {fmt(r.digital.hechos + r.digital.pendientes)}</b>
+          {' · '}<button type="button" className="btn s fantasma" style={{ padding: '0 3px', fontSize: 12 }}
+            onClick={() => onAbrir('?tarea=digital&filtro=pendientes')}>Ver seguimiento de locales</button>
+          <button type="button" className="btn s fantasma" onClick={onRadarDigitalIT1}>
+            <Globe size={13}/> Abrir Radar Digital
+          </button>
+          <span style={{ display:'block', fontSize: 11 }}>Solo cuentan las seis decisiones guardadas en el servidor; no equivale a verificar el local físico.</span>
+        </div>
+      </> : <Progreso titulo="Presencia digital" c={r.digital} icono={<Globe size={13} />} onClick={() => onAbrir('?tarea=digital&filtro=pendientes')} />}
       {r.franquiciasExcel ? <>
         <Progreso titulo="Franquicias del Excel" c={r.franquiciasExcel} icono={<BadgeCheck size={13} />} onClick={onFranquiciaIT1} />
         <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>

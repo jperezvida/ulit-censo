@@ -10,6 +10,7 @@ import { AVISO_SIN_CLASIFICAR, avisosClasificacion } from './avisosClasificacion
 import { revisionFranquicia } from './franquicias';
 import { prepararRevisionCategoriaIT1 } from './revisionCategoriaIT1';
 import { prepararFranquiciasIT1 } from './revisionFranquiciaIT1';
+import { prepararDigitalRegistros } from './revisionDigitalRegistros';
 import { problemasDigitales, type EstadoDigital } from './digital';
 import { estadoTramo, progresoItinerario } from './planificacion';
 import type { ClasificacionCampana, Confianza, EstadoOficinaItinerario, FranquiciaCampana, Id, Itinerario, LocalFisico, Negocio, Observacion, Revision } from './types';
@@ -151,7 +152,8 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
       nuevoNegocio: !!(obs && (obs.tipo === 'nuevo-negocio' || obs.tipo === 'nuevo-local')),
     });
   }
-  // Posibles duplicados: misma dirección y nombre parecido dentro de la campaña
+  // Posibles duplicados: misma dirección Y nombre parecido, o dos vacíos sin nombre en el mismo portal.
+  // Un mismo número con negocios distintos es habitual (varios bajos) y NO se marca.
   const grupos = new Map<string, FilaOficina[]>();
   for (const f of filas) {
     if (f.situacion !== 'registrado') continue;
@@ -161,7 +163,7 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
   for (const g of grupos.values()) {
     if (g.length < 2) continue;
     for (const f of g) {
-      if (g.some((x) => x !== f && (x.vacio === f.vacio || normalizar(x.nombre).slice(0, 5) === normalizar(f.nombre).slice(0, 5)))) {
+      if (g.some((x) => x !== f && posibleDuplicado(x, f))) {
         f.duplicado = true;
         f.incidencias.push('Posible duplicado');
       }
@@ -171,6 +173,16 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
 }
 
 /** Orden por calle y numeración (con sufijo). */
+/**
+ * Dos filas del MISMO portal solo son «posible duplicado» si el nombre se parece (o ambas son vacíos).
+ * Un mismo número con negocios distintos es habitual (varios bajos) y no se marca.
+ */
+export function posibleDuplicado(x: Pick<FilaOficina, 'nombre' | 'vacio'>, f: Pick<FilaOficina, 'nombre' | 'vacio'>): boolean {
+  if (x.vacio || f.vacio) return x.vacio && f.vacio;
+  const a = normalizar(x.nombre).slice(0, 5), b = normalizar(f.nombre).slice(0, 5);
+  return !!a && a === b;
+}
+
 export function compararFilas(a: FilaOficina, b: FilaOficina): number {
   return a.calle.localeCompare(b.calle, 'es') || (a.numero ?? 9999) - (b.numero ?? 9999) || (a.sufijo ?? '').localeCompare(b.sufijo ?? '');
 }
@@ -196,6 +208,8 @@ export interface ResumenItinerario {
   categorizacionExcel?: Contador;
   /** Franquicias confirmadas por fila del Excel, independientes de locales físicos. */
   franquiciasExcel?: Contador;
+  /** Revisión de los seis campos básicos por fila del Excel, no de locales físicos. */
+  digitalExcel?: Contador;
   digital: Contador; // ocupados registrados
   franquicias: Contador; // ocupados registrados
   incidencias: number;
@@ -247,7 +261,10 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
     hechos: franquiciasIT1.filter((f) => f.confirmada).length,
     pendientes: franquiciasIT1.filter((f) => !f.confirmada).length,
   } : undefined;
+  const registrosDigitales = prepararDigitalRegistros(db, campanaId);
   for (const it of itinerarios) {
+    const digitalPropias = registrosDigitales.filter(f => f.fila.registro.itinerarioId === it.id);
+    const digitalExcel = { hechos: digitalPropias.filter(f => f.completa).length, pendientes: digitalPropias.filter(f => !f.completa).length };
     const propias = filas.filter((f) => f.itinerarioIds.includes(it.id));
     const p = progresoItinerario(db, it);
     const est = db.oficinaItinerarios[it.id];
@@ -259,6 +276,7 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
         pendientes: p.porEstado.pendiente, parciales: p.porEstado['parcial-incidencias'],
       },
       ...resumenDeFilas(propias),
+      ...(digitalPropias.length ? { digitalExcel } : {}),
       ...(it.codigo === 'IT1' && categorizacionExcel ? { categorizacionExcel } : {}),
       ...(it.codigo === 'IT1' && franquiciasExcel ? { franquiciasExcel } : {}),
     });

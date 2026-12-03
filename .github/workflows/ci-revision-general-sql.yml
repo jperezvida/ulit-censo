@@ -20,6 +20,10 @@ on:
       - 'docs/persistencia/pruebas/categorizar_it1_2026.sql'
       - 'docs/persistencia/sql/20261125_0017_franquicias_it1_2026.sql'
       - 'docs/persistencia/pruebas/franquicias_it1_2026.sql'
+      - 'docs/persistencia/sql/20261130_0018_revision_digital_registros_2026.sql'
+      - 'docs/persistencia/pruebas/revision_digital_2026.sql'
+      - 'docs/persistencia/sql/20261203_0019_revision_digital_v2_2026.sql'
+      - 'docs/persistencia/pruebas/revision_digital_v2_2026.sql'
       - '.github/workflows/ci-revision-general-sql.yml'
 permissions:
   contents: read
