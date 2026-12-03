@@ -152,7 +152,8 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
       nuevoNegocio: !!(obs && (obs.tipo === 'nuevo-negocio' || obs.tipo === 'nuevo-local')),
     });
   }
-  // Posibles duplicados: misma dirección y nombre parecido dentro de la campaña
+  // Posibles duplicados: misma dirección Y nombre parecido, o dos vacíos sin nombre en el mismo portal.
+  // Un mismo número con negocios distintos es habitual (varios bajos) y NO se marca.
   const grupos = new Map<string, FilaOficina[]>();
   for (const f of filas) {
     if (f.situacion !== 'registrado') continue;
@@ -162,7 +163,7 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
   for (const g of grupos.values()) {
     if (g.length < 2) continue;
     for (const f of g) {
-      if (g.some((x) => x !== f && (x.vacio === f.vacio || normalizar(x.nombre).slice(0, 5) === normalizar(f.nombre).slice(0, 5)))) {
+      if (g.some((x) => x !== f && posibleDuplicado(x, f))) {
         f.duplicado = true;
         f.incidencias.push('Posible duplicado');
       }
@@ -172,6 +173,16 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
 }
 
 /** Orden por calle y numeración (con sufijo). */
+/**
+ * Dos filas del MISMO portal solo son «posible duplicado» si el nombre se parece (o ambas son vacíos).
+ * Un mismo número con negocios distintos es habitual (varios bajos) y no se marca.
+ */
+export function posibleDuplicado(x: Pick<FilaOficina, 'nombre' | 'vacio'>, f: Pick<FilaOficina, 'nombre' | 'vacio'>): boolean {
+  if (x.vacio || f.vacio) return x.vacio && f.vacio;
+  const a = normalizar(x.nombre).slice(0, 5), b = normalizar(f.nombre).slice(0, 5);
+  return !!a && a === b;
+}
+
 export function compararFilas(a: FilaOficina, b: FilaOficina): number {
   return a.calle.localeCompare(b.calle, 'es') || (a.numero ?? 9999) - (b.numero ?? 9999) || (a.sufijo ?? '').localeCompare(b.sufijo ?? '');
 }
