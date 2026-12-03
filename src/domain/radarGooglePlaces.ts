@@ -5,5 +5,7 @@ export function enlacePlaceIdGoogle(id: unknown, consulta: string): string | nul
   u.searchParams.set('api','1');
   u.searchParams.set('query',consulta.trim());
   u.searchParams.set('query_place_id',id);
-  return u.href.length<=2000?u.href:null;
+  // El borrador del Radar limita las URLs a 500 caracteres. El ID prevalece sobre la consulta de respaldo.
+  if(u.href.length>500) u.searchParams.set('query','Medina del Campo');
+  return u.href.length<=500?u.href:null;
 }
