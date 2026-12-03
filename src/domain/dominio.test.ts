@@ -255,4 +255,10 @@ describe('oficina y exportación', () => {
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('"Bar ""Uno""; dos"');
   });
+
+  it('el CSV neutraliza fórmulas (inyección CSV) sin alterar números negativos', () => {
+    const csv = aCSV([{ A: '=HYPERLINK("http://x")', B: '+1+1', C: '@SUMA(1)', D: '-2,5', E: '-cmd' }], ['A', 'B', 'C', 'D', 'E']);
+    const fila = csv.split('\r\n')[1];
+    expect(fila).toBe(`"'=HYPERLINK(""http://x"")";'+1+1;'@SUMA(1);-2,5;'-cmd`);
+  });
 });
