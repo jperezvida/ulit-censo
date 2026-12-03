@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { baseVacia } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import RadarDigitalIT1 from './RadarDigitalIT1';
+import { capacidadDigitalReal, guardarDigitalReal, type CambioDigitalReal } from '../../store/revisionDigitalReal';
+vi.mock('../../store/revisionDigitalReal',()=>({capacidadDigitalReal:vi.fn(async()=>true),guardarDigitalReal:vi.fn()}));
 import { RITMO_RADAR, guardarResultadosAuto, huellaNegocio } from '../../domain/radarInvestigacion';
 import { CARGA_OVERTURE, capaDesdeJSON } from '../../domain/radarOverture';
 
@@ -79,6 +81,48 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     expect(filaWeb).toHaveTextContent('Web oficial');
     expect(filaWeb).toHaveTextContent('No');
     expect(within(filaWeb).getByRole('link',{name:/^Buscar Web/})).toHaveAttribute('href',expect.stringContaining('google.com/search?q='));
+  });
+
+  it('Maps: confirma el mismo enlace de búsqueda, sin API ni copiar URL; no confirma otros campos',()=>{
+    const red=vi.spyOn(globalThis,'fetch');
+    render(<Pantalla/>);
+    const google=within(foco()).getAllByRole('row')[2];
+    const url=within(google).getByRole('link',{name:'Buscar en Maps'}).getAttribute('href')!;
+    expect(trabajo().reg1?.decisiones?.googleBusiness).toBeUndefined();
+    fireEvent.click(within(google).getByRole('button',{name:'Es correcto'}));
+    expect(trabajo().reg1.decisiones).toMatchObject({googleBusiness:{valor:'si',url}});
+    expect(Object.keys(trabajo().reg1.decisiones)).toEqual(['googleBusiness']);
+    expect(within(foco()).getByRole('link',{name:'Búsqueda en Maps confirmada'})).toHaveAttribute('href',url);
+    expect(red).not.toHaveBeenCalled();
+  });
+
+  it('Maps real: Es correcto y guardar usa solo la RPC digital y conserva el enlace tras recuperar la revisión',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(true);
+    const aplicar=vi.fn();
+    const ui=()=> <FuenteOficinaContext.Provider value={{
+      db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
+      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
+    }}><MemoryRouter><RadarDigitalIT1 modoInicial="piloto"/></MemoryRouter></FuenteOficinaContext.Provider>;
+    const {unmount}=render(ui());
+    const google=within(foco()).getAllByRole('row')[2];
+    const url=within(google).getByRole('link',{name:'Buscar en Maps'}).getAttribute('href')!;
+    const cambio:CambioDigitalReal={registroId:'reg1',version:21,revision:{id:'reg1',registroId:'reg1',campanaId:'c26',
+      identidad:{nombre:'Comercio ficticio 1',direccion:'Calle Inventada',numero:'4'},
+      decisiones:{googleBusiness:{valor:'si',url}},porId:'revisor',fecha:'2026-12-03T10:00:00Z'}};
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce(cambio);
+    const boton=within(google).getByRole('button',{name:'Es correcto y guardar'});
+    await waitFor(()=>expect(boton).toBeEnabled());
+    fireEvent.click(boton);
+    await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
+    expect(guardarDigitalReal).toHaveBeenCalledWith('reg1',20,cambio.revision.identidad,{googleBusiness:{valor:'si',url}});
+    expect(trabajo().reg1?.decisiones?.googleBusiness).toBeUndefined();
+    unmount();
+    db.revisionesDigitalRegistros={reg1:cambio.revision};
+    render(ui());
+    const recuperada=within(foco()).getAllByRole('row')[2];
+    expect(recuperada).toHaveTextContent('Guardado en censo: Sí');
+    expect(within(recuperada).getByRole('link',{name:'Búsqueda en Maps confirmada'})).toHaveAttribute('href',url);
+    expect(within(recuperada).queryByRole('button',{name:'Es correcto y guardar'})).not.toBeInTheDocument();
   });
 
   it('permite activar una muestra de 50 negocios de la campaña cargada y conservar el piloto',()=>{
