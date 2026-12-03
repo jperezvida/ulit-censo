@@ -24,6 +24,9 @@ on:
       - 'docs/persistencia/pruebas/revision_digital_2026.sql'
       - 'docs/persistencia/sql/20261203_0019_revision_digital_v2_2026.sql'
       - 'docs/persistencia/pruebas/revision_digital_v2_2026.sql'
+      - 'docs/persistencia/sql/20261203_0020_metricas_digitales_2026.sql'
+      - 'docs/persistencia/sql/operaciones-0020-aplicar-verificado.sql'
+      - 'docs/persistencia/pruebas/metricas_digitales_2026.sql'
       - '.github/workflows/ci-revision-general-sql.yml'
 permissions:
   contents: read

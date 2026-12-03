@@ -473,15 +473,15 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
   });
 });
 
-describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
+describe('Radar Digital · guardado oficial ágil (0018–0020)',()=>{
   const V2={habilitada:true,sinEnlace:true,busquedaMaps:true,rectificar:true};
   const identidad=(i:number)=>({nombre:'Comercio ficticio '+i,direccion:'Calle Inventada',numero:'4'});
   const revision=(i:number,decisiones:CambioDigitalReal['revision']['decisiones'],extra={})=>({id:'reg'+i,registroId:'reg'+i,campanaId:'c26',
     identidad:identidad(i),decisiones,porId:'revisor',fecha:'2026-12-03T10:00:00Z',...extra});
-  function Real({aplicar=vi.fn()}:{aplicar?:(c:CambioDigitalReal)=>void}={}){
+  function Real({aplicar=vi.fn(), version=20}:{aplicar?:(c:CambioDigitalReal)=>void; version?:number}={}){
     return <FuenteOficinaContext.Provider value={{
       db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
-      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
+      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:version,aplicarRevisionDigitalReal:aplicar,
     }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
   }
   const filaCampo=(n:number)=>within(foco()).getAllByRole('row')[n];
@@ -526,6 +526,47 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
     expect(within(filaCampo(4)).queryByRole('button',{name:/sin copiar el enlace/})).not.toBeInTheDocument();
     fireEvent.keyDown(document.body,{key:'!',code:'Digit4',shiftKey:true});
     expect(trabajo().reg2).toBeUndefined();
+  });
+
+  it('con la 0019 mantiene los controles de presencia y oculta las métricas', async () => {
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    db.revisionesDigitalRegistros = { reg1: revision(1, { googleBusiness: { valor: 'si' } }) };
+    render(<Real/>);
+    await within(filaCampo(2)).findByRole('button', { name: /rectificar la decisión oficial/ });
+    expect(screen.queryByRole('textbox', { name: 'Nº de reseñas' })).not.toBeInTheDocument();
+  });
+
+  it('con la 0020 Enter guarda las métricas y presencias juntas y avanza', async () => {
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({ ...V2, metricas: true });
+    db.revisionesDigitalRegistros = { reg1: revision(1, { googleBusiness: { valor: 'si' } }) };
+    const aplicar = vi.fn();
+    render(<Real aplicar={aplicar}/>);
+    const resenas = await screen.findByRole('textbox', { name: 'Nº de reseñas' });
+    expect(resenas).toHaveValue('');
+    fireEvent.change(resenas, { target: { value: '0' } });
+    expect(within(filaCampo(2)).queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: '!', code: 'Digit3', shiftKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Seguidores Instagram' }), { target: { value: '42,9 mil' } });
+    const decisiones = { instagram: { valor: 'si' }, numResenas: { valor: 0 }, seguidoresInstagram: { valor: 42900, aproximado: true } } as const;
+    const cambio = { registroId: 'reg1', version: 21, revision: revision(1, { ...decisiones, googleBusiness: { valor: 'si' } }) };
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce(cambio);
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    await waitFor(() => expect(aplicar).toHaveBeenCalledWith(cambio));
+    expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1', 20, identidad(1), decisiones);
+    expect(within(foco()).getByRole('heading', { name: 'Comercio ficticio 2' })).toBeInTheDocument();
+  });
+
+  it('pide volver a introducir una métrica si la versión del censo cambió', async () => {
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({ ...V2, metricas: true });
+    db.revisionesDigitalRegistros = { reg1: revision(1, { googleBusiness: { valor: 'si' } }) };
+    const { rerender } = render(<Real/>);
+    const resenas = await screen.findByRole('textbox', { name: 'Nº de reseñas' });
+    fireEvent.change(resenas, { target: { value: '25' } });
+    rerender(<Real version={21}/>);
+    expect(screen.getByRole('textbox', { name: 'Nº de reseñas' })).toHaveValue('');
+    expect(screen.getByText(/El censo cambió mientras editabas las métricas/)).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
   });
 
   it('Maps con la 0019: la búsqueda confirmada se guarda marcada como búsqueda, no como ficha',async()=>{

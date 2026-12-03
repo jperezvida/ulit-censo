@@ -1,5 +1,6 @@
 import type { BaseDatos } from './db';
-import type { CampoDigitalRegistro, RevisionCategoriaRegistro, RevisionFranquiciaRegistro, RevisionDigitalRegistro } from './types';
+import { estadoMetrica, METRICAS_DIGITALES, redesOficiales } from './metricasDigitalesRegistro';
+import type { CampoMetricaDigital, CampoDigitalRegistro, RevisionCategoriaRegistro, RevisionFranquiciaRegistro, RevisionDigitalRegistro } from './types';
 import { decisionesDigitalValidas, digitalRegistroCompleta, revisionDigitalRegistroVigente, textoDecisionDigital } from './revisionDigitalRegistros';
 import { CLAVES_CATEGORIA } from './revisionCategoriaIT1';
 import { auditarRevisionGeneral, datoRevisionGeneral, nombreEsMarcaDeVacio, type FilaRevisionGeneral } from './revisionGeneral';
@@ -34,6 +35,7 @@ export const COLUMNAS_REVISION_GENERAL_2026 = [
   'ULIT · Facebook confirmado',
   'ULIT · X confirmado',
   'ULIT · Venta online confirmada',
+  'ULIT · Métricas digitales y procedencia',
 ] as const;
 
 export interface ExportacionRevisionGeneral {
@@ -47,6 +49,8 @@ export interface ExportacionRevisionGeneral {
     conIncidencias: number;
     conCorreccion: number;
     incidencias: number;
+    digitalCompleta?: number;
+    redesCalculadas?: number;
   };
 }
 
@@ -55,23 +59,47 @@ function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegi
   const salida: Record<string, string> = {};
   const cambiados: string[] = [];
   const digitales = decisionesDigitalValidas(digital?.decisiones);
+  const decisiones = digital?.decisiones ?? {};
+  const redes = redesOficiales(decisiones);
+  const trazaMetricas: string[] = [];
   for (const col of PERFIL_ITINERARIO_28.columnas) {
     const original = datoRevisionGeneral(f.registro, col.clave);
     const efectivo = datoRevisionGeneral(f.registro, col.clave, valores);
     const decisionDigital = digitales[col.clave as CampoDigitalRegistro];
-    const corregido = f.estado === 'ocupado' && decisionDigital ? (decisionDigital.valor === 'si' ? '1' : '0')
+    let metrica: string | undefined;
+    if (col.clave === 'numRedes' || (METRICAS_DIGITALES as readonly string[]).includes(col.clave)) {
+      if (f.estado === 'vacio') {
+        metrica = '';
+      } else if (col.clave === 'numRedes') {
+        metrica = redes === null ? '' : String(redes);
+        trazaMetricas.push(`${col.cabecera}: ${redes === null ? 'pendiente' : 'calculado con las tres redes confirmadas'}${original ? ' (Excel: ' + original + ')' : ''}`);
+      } else {
+        const campo = col.clave as CampoMetricaDigital;
+        const estado = estadoMetrica(decisiones, campo);
+        const decision = decisiones[campo];
+        metrica = estado === 'confirmado' && decision
+          ? decision.valor === 'si' ? '1' : decision.valor === 'no' ? '0' : String(decision.valor)
+          : estado === 'pendiente' ? efectivo : '';
+        const etiqueta = estado === 'confirmado' ? (decision && 'aproximado' in decision ? 'confirmado (aproximado)' : 'confirmado')
+          : estado === 'sin-info' ? 'sin información' : estado === 'no-aplica' ? 'no aplica'
+          : efectivo !== original ? 'corrección previa, pendiente' : original ? 'histórico, pendiente' : 'pendiente';
+        trazaMetricas.push(`${col.cabecera}: ${etiqueta}${original ? ' (Excel: ' + original + ')' : ''}`);
+      }
+    }
+    const corregido = metrica ?? (f.estado === 'ocupado' && decisionDigital ? (decisionDigital.valor === 'si' ? '1' : '0')
       : f.estado === 'ocupado' && col.clave === 'franquicia'
       && (franquicia?.estado === 'aceptada' || franquicia?.estado === 'corregida')
       ? (franquicia.respuesta === 'si' ? '1' : '0')
       : f.estado === 'ocupado' && !!categoria
         && (CLAVES_CATEGORIA as readonly string[]).includes(col.clave)
-        ? categoria.valores[col.clave] ?? efectivo : efectivo;
+        ? categoria.valores[col.clave] ?? efectivo : efectivo);
     // «LV»/«VACÍO» no es un nombre de negocio. Su valor de origen permanece
     // disponible únicamente en el Excel importado, no en el censo de trabajo.
     salida[col.cabecera] = col.clave === 'nombre'
       && f.estado === 'vacio' && nombreEsMarcaDeVacio(corregido) ? '' : corregido;
     if (corregido !== original) cambiados.push(col.cabecera);
   }
+  salida['ULIT · Métricas digitales y procedencia'] = trazaMetricas.join(' | ');
   salida['ULIT · Registro origen'] = f.id;
   salida['ULIT · Archivo de origen'] = f.archivo;
   salida['ULIT · Fila del Excel'] = String(f.registro.fila);
@@ -118,15 +146,18 @@ export function exportarRevisionGeneral(
   }
   const auditadas = auditarRevisionGeneral(db, campanaId).filas
     .filter((f) => !itinerarioId || f.registro.itinerarioId === itinerarioId);
+  const revisiones = auditadas.map(fila => revisionDigitalRegistroVigente(db, fila, campanaId));
   return {
     columnas: COLUMNAS_REVISION_GENERAL_2026,
-    filas: auditadas.map((fila) => filaDeTrabajo(fila,
+    filas: auditadas.map((fila, i) => filaDeTrabajo(fila,
       db.revisionesCategoriaRegistros?.[fila.id]?.campanaId === campanaId
         ? db.revisionesCategoriaRegistros[fila.id] : undefined,
       db.revisionesFranquiciaRegistros?.[fila.id]?.campanaId === campanaId
         ? db.revisionesFranquiciaRegistros[fila.id] : undefined,
-      revisionDigitalRegistroVigente(db, fila, campanaId))),
+      revisiones[i])),
     resumen: {
+      digitalCompleta: revisiones.filter(r => digitalRegistroCompleta(r, true)).length,
+      redesCalculadas: revisiones.filter(r => redesOficiales(r?.decisiones ?? {}) !== null).length,
       filas: auditadas.length,
       vacios: auditadas.filter((f) => f.estado === 'vacio').length,
       ocupados: auditadas.filter((f) => f.estado === 'ocupado').length,

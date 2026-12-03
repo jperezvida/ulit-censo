@@ -9,7 +9,11 @@ import { useFuenteOficina } from '../../store/fuenteOficina';
 import { clienteServidor } from '../../store/clienteSupabase';
 import { capacidadDigitalReal, guardarDigitalReal, rectificarDigitalReal, SIN_CAPACIDAD, type CapacidadDigital } from '../../store/revisionDigitalReal';
 import { CAMPOS_DIGITAL_REGISTRO, decisionesDigitalValidas, digitalRegistroCompleta, esBusquedaMaps, identidadDigital, prepararDigitalRegistros, requiereV2, type DecisionesDigitalRegistro } from '../../domain/revisionDigitalRegistros';
-import type { DecisionDigitalRegistro } from '../../domain/types';
+import type { CampoMetricaDigital, DecisionDigitalRegistro, DecisionMetricaDigital, DecisionesMetricasDigitales, DecisionesOficialesDigitales } from '../../domain/types';
+import { DEF_VARIABLE } from '../../domain/digital';
+import { estadoMetrica, interpretarMetrica, METRICAS_DIGITALES, redesOficiales, textoMetrica } from '../../domain/metricasDigitalesRegistro';
+import { datoRevisionGeneral } from '../../domain/revisionGeneral';
+import { MetricaRadar } from './MetricaRadar';
 import { enlacesBusquedaRadar, negociosCampanaRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
 import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
@@ -186,14 +190,49 @@ export default function RadarDigitalIT1() {
       if (d) decisiones[campo] = { valor: d.valor, ...(d.url ? { url: d.url } : {}), ...(esBusquedaMaps(d) ? { tipo: 'busqueda' as const } : {}), fecha: oficial.fecha };
     }
     const t = { ...borrador, decisiones };
-    return { n, i, t, oficial, r: resultadoDe(n), bandeja: digitalRegistroCompleta(oficial) ? 'revisado' as const : bandejaDe(n, resultadoDe(n), t) };
-  }), [negocios, trabajos, resultadoDe, oficiales]);
+    const r = resultadoDe(n);
+    const bandejaLocal = bandejaDe(n, r, t);
+    const bandeja = digitalRegistroCompleta(oficial, capacidad.metricas) ? 'revisado'
+      : capacidad.metricas && bandejaLocal === 'revisado' ? 'incompleta' : bandejaLocal;
+    return { n, i, t, oficial, r, bandeja };
+  }), [negocios, trabajos, resultadoDe, oficiales, capacidad.metricas]);
   const cuenta = (b: BandejaRadar) => filas.filter((f) => f.bandeja === b).length;
   const visibles = useMemo(() => (filtro === 'todos'
     ? [...filas].sort((a, b) => ORDEN_BANDEJA.indexOf(a.bandeja) - ORDEN_BANDEJA.indexOf(b.bandeja) || a.i - b.i)
     : filas.filter((f) => f.bandeja === filtro)), [filas, filtro]);
   const actual = visibles.find((f) => f.n.id === seleccionId) ?? visibles[0];
   const oficialesActual = actual?.oficial?.decisiones ?? {};
+  const filaActual = actual && oficiales.get(actual.n.id)?.fila;
+  const claveMetricasPara = (version?: number) => JSON.stringify([actual?.n.id, filaActual && identidadDigital(filaActual), version]);
+  const claveMetricas = claveMetricasPara(fuente?.versionReal);
+  const [edicionMetricas, setEdicionMetricas] = useState<{ clave: string; registroId: string | undefined; valores: Partial<Record<CampoMetricaDigital, string>> }>();
+  const entradasMetricas = edicionMetricas?.clave === claveMetricas ? edicionMetricas.valores : {};
+  const borradorMetricasAnterior = edicionMetricas && edicionMetricas.registroId === actual?.n.id
+    && edicionMetricas.clave !== claveMetricas && Object.values(edicionMetricas.valores).some(Boolean);
+  const editarMetrica = (campo: CampoMetricaDigital, valor: string) => {
+    setEdicionMetricas(prev => ({
+      clave: claveMetricas,
+      registroId: actual?.n.id,
+      valores: { ...(prev?.clave === claveMetricas ? prev.valores : {}), [campo]: valor },
+    }));
+  };
+
+  function prepararMetricas(presencias: DecisionesDigitalRegistro) {
+    const cambios: DecisionesMetricasDigitales = {};
+    let invalida = false;
+    if (!capacidad.metricas) return { cambios, invalida };
+    const combinadas: DecisionesOficialesDigitales = { ...oficialesActual, ...presencias };
+    for (const campo of METRICAS_DIGITALES) {
+      const padre = DEF_VARIABLE[campo].depende as CampoRadar;
+      const entrada = entradasMetricas[campo];
+      if (!entrada || oficialesActual[campo] || combinadas[padre]?.valor !== 'si'
+        || estadoMetrica(combinadas, campo) === 'no-aplica') continue;
+      const d = interpretarMetrica(campo, entrada);
+      if (d) { cambios[campo] = d; combinadas[campo] = d; }
+      else invalida = true;
+    }
+    return { cambios, invalida };
+  }
   /**
    * Decisiones del borrador que aún no están en el censo y que el servidor admite. Con la 0018,
    * un «sí» sin enlace se queda en el borrador y una búsqueda de Maps se envía como enlace normal.
@@ -208,9 +247,13 @@ export default function RadarDigitalIT1() {
     return out;
   }, [capacidad]);
   const pendientesGuardar = pendientesDe(actual?.t.decisiones ?? {}, oficialesActual);
+  const metricasGuardar = prepararMetricas(pendientesGuardar);
   const retenidasV1 = Object.values(decisionesDigitalValidas(actual?.t.decisiones)).filter((d) => requiereV2(d) && !capacidad.sinEnlace && !d.url).length;
   /** Guarda en el censo; devuelve si el servidor lo confirmó. */
-  const guardarOficial = async (nuevas = pendientesGuardar): Promise<boolean> => {
+  const guardarOficial = async (presencias = pendientesGuardar, soloMaps = false): Promise<boolean> => {
+    const metricas = soloMaps ? { cambios: {}, invalida: false } : prepararMetricas(presencias);
+    if (metricas.invalida) { setMensaje('Revisa los recuentos antes de guardar.'); return false; }
+    const nuevas = { ...presencias, ...metricas.cambios };
     if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(nuevas).length) return false;
     if (fuente.estadoColaCategoriaIT1?.pendientes.length || fuente.estadoColaFranquiciaIT1?.pendientes.length) {
       setMensaje('Termina primero los guardados pendientes de otras revisiones.'); return false;
@@ -221,13 +264,20 @@ export default function RadarDigitalIT1() {
     try {
       const cambio = await guardarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), nuevas);
       fuente.aplicarRevisionDigitalReal(cambio);
-      setMensaje(`${actual.n.nombre}: ${Object.keys(cambio.revision.decisiones).length}/6 campos guardados en el censo.`);
+      if (soloMaps || Object.keys(metricas.cambios).length) {
+        setEdicionMetricas(prev => {
+          if (prev?.clave !== claveMetricas) return prev;
+          // Este guardado solo añade Google. Las métricas sin enviar mantienen la misma identidad.
+          return soloMaps ? { ...prev, clave: claveMetricasPara(cambio.version) } : undefined;
+        });
+      }
+      setMensaje(`${actual.n.nombre}: ${Object.keys(cambio.revision.decisiones).length} campos guardados en el censo.`);
       return true;
     } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo confirmar el guardado.'); return false; }
     finally { guardadoEnCurso.current = false; setGuardandoDigital(false); }
   };
   /** Rectificación supervisada de un campo oficial (servidor ≥ 0019), con motivo. */
-  const rectificar = async (campo: CampoRadar, decision: DecisionDigitalRegistro | null, motivo: string): Promise<boolean> => {
+  const rectificar = async (campo: CampoRadar | CampoMetricaDigital, decision: DecisionDigitalRegistro | DecisionMetricaDigital | null, motivo: string): Promise<boolean> => {
     if (!actual || !capacidad.rectificar || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current) return false;
     const f = oficiales.get(actual.n.id)?.fila;
     if (!f) return false;
@@ -236,8 +286,8 @@ export default function RadarDigitalIT1() {
       const cambio = await rectificarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), campo, decision, motivo);
       fuente.aplicarRevisionDigitalReal(cambio);
       // El borrador local de ese campo ya no aplica: manda lo oficial.
-      actualizar(actual.n.id, (t) => { const decisiones = { ...t.decisiones }; delete decisiones[campo]; return { ...t, decisiones, estado: 'pendiente' }; });
-      setMensaje(`${CAMPOS_RADAR.find((c) => c.clave === campo)?.etiqueta}: rectificación guardada con su motivo; el valor anterior queda en el historial.`);
+      actualizar(actual.n.id, (t) => { const decisiones = { ...t.decisiones }; delete decisiones[campo as CampoRadar]; return { ...t, decisiones, estado: 'pendiente' }; });
+      setMensaje(`${CAMPOS_RADAR.find((c) => c.clave === campo)?.etiqueta ?? DEF_VARIABLE[campo].etiqueta}: rectificación guardada con su motivo; el valor anterior queda en el historial.`);
       return true;
     } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo rectificar.'); return false; }
     finally { guardadoEnCurso.current = false; setGuardandoDigital(false); }
@@ -516,7 +566,10 @@ export default function RadarDigitalIT1() {
     }
     const real = !!fuente?.aplicarRevisionDigitalReal;
     const aGuardar = permisoDigital && real ? pendientesDe(decisiones, oficialesActual) : {};
-    if (Object.keys(aGuardar).length) {
+    const metricas = prepararMetricas(aGuardar);
+    if (real && metricas.invalida) { setMensaje('Revisa los recuentos antes de guardar.'); return; }
+    const hayGuardado = Object.keys(aGuardar).length + Object.keys(metricas.cambios).length > 0;
+    if (hayGuardado) {
       // Primero el borrador (nada se pierde si el servidor falla); después el censo.
       actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
       if (!await guardarOficial(aGuardar)) return;
@@ -525,14 +578,14 @@ export default function RadarDigitalIT1() {
     // (sin permiso, o «sí sin enlace» antes de la 0019) ni decisiones antiguas por reconfirmar.
     const bloqueo = real ? motivoSinGuardar(decisiones, aGuardar) : '';
     if (bloqueo) {
-      if (!Object.keys(aGuardar).length && nuevas) actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
+      if (!hayGuardado && nuevas) actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
       setMensaje(`${bloqueo} No se avanza. Usa «Revisar en local y siguiente» para dejarlo solo en este navegador, u «Omitir».`);
       return;
     }
     actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'revisado' }));
     // Lo ya guardado en el censo no se puede deshacer localmente (se rectifica).
-    setDeshacer(Object.keys(aGuardar).length ? null : { id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
-    if (!Object.keys(aGuardar).length) setMensaje('');
+    setDeshacer(hayGuardado ? null : { id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
+    if (!hayGuardado) setMensaje('');
     const sig = siguientePendiente(n.id);
     if (sig) setSeleccionId(sig);
   };
@@ -571,7 +624,7 @@ export default function RadarDigitalIT1() {
     if (fuente?.aplicarRevisionDigitalReal) {
       if (!permisoDigital || !fuente.versionReal) { setMensaje('El servidor no autoriza el guardado. Vuelve a iniciar sesión o recarga.'); return; }
       // Solo este campo, sin arrastrar otras confirmaciones pendientes del borrador.
-      void guardarOficial(decision);
+      void guardarOficial(decision, true);
     } else {
       if (url.length > 500) { setMensaje('El enlace de búsqueda es demasiado largo para el borrador. Pega el enlace de la ficha.'); return; }
       actualizar(actual.n.id, t => ({ ...t, estado: 'pendiente', decisiones: { ...t.decisiones,
@@ -711,14 +764,15 @@ export default function RadarDigitalIT1() {
   // Medida de acierto de las propuestas (se exporta con la copia; no se muestra para no recargar la pantalla).
   const medida = medirPiloto(filas);
   // Estado oficial: lo que está en el censo, distinto del borrador local.
-  const completos = filas.filter((f) => digitalRegistroCompleta(f.oficial)).length;
-  const parciales = filas.filter((f) => f.oficial && !digitalRegistroCompleta(f.oficial) && Object.keys(f.oficial.decisiones).length).length;
+  const completos = filas.filter((f) => digitalRegistroCompleta(f.oficial, capacidad.metricas)).length;
+  const parciales = filas.filter((f) => f.oficial && !digitalRegistroCompleta(f.oficial, capacidad.metricas) && Object.keys(f.oficial.decisiones).length).length;
   const servidorReal = !!fuente?.aplicarRevisionDigitalReal;
   const decisionesAlAvanzar = actual ? confirmarRelacionadas(actual.r, actual.t, '') : {};
   const guardablesAlAvanzar = actual && permisoDigital && servidorReal ? pendientesDe(decisionesAlAvanzar, oficialesActual) : {};
-  const guardaAlAvanzar = Object.keys(guardablesAlAvanzar).length > 0;
-  /** Lo que impediría avanzar con el censo real (decisiones sin guardar o por reconfirmar). */
-  const bloqueoAvance = actual && servidorReal ? motivoSinGuardar(decisionesAlAvanzar, guardablesAlAvanzar) : '';
+  const metricasAlAvanzar = prepararMetricas(guardablesAlAvanzar);
+  const guardaAlAvanzar = Object.keys(guardablesAlAvanzar).length + Object.keys(metricasAlAvanzar.cambios).length > 0;
+  const bloqueoAvance = metricasAlAvanzar.invalida ? 'Revisa los recuentos antes de guardar.'
+    : actual && servidorReal ? motivoSinGuardar(decisionesAlAvanzar, guardablesAlAvanzar) : '';
   const porReconfirmarActual = (Object.entries(actual?.t.porReconfirmar ?? {}) as [CampoRadar, { valor: 'si' | 'no'; url?: string }][])
     .filter(([k]) => !oficialesActual[k] && !actual?.t.decisiones[k]);
   const conOvertureDatos = filas.filter((f) => !!f.r?.overture).length;
@@ -808,7 +862,7 @@ export default function RadarDigitalIT1() {
           className={`radar-fila b-${f.bandeja}${actual?.n.id === f.n.id ? ' activo' : ''}`}
           aria-current={actual?.n.id === f.n.id ? 'true' : undefined} onClick={() => elegir(f.n.id)}>
           <span className="radar-fila-nombre">{f.n.nombre}<small>{f.n.direccion}, {f.n.numero}</small></span>
-          {guardados > 0 && <span className={`radar-guardados${guardados === 6 ? ' completo' : ''}`} title={`${guardados} de 6 campos guardados en el censo`}>{guardados}/6</span>}
+          {guardados > 0 && <span className={`radar-guardados${digitalRegistroCompleta(f.oficial, capacidad.metricas) ? ' completo' : ''}`} title={`${guardados} de 6 campos guardados en el censo`}>{guardados}/6</span>}
           <span className="radar-puntos" aria-label={TEXTO_BANDEJA[f.bandeja]}>
             {CAMPOS_RADAR.map((c) => {
               const e = vistaCampo(c.clave, f.r?.evidencias ?? [], f.t).estado;
@@ -877,6 +931,8 @@ export default function RadarDigitalIT1() {
             const meta = CAMPOS_RADAR[i];
             const excel = actual.n.datosExcel[v.campo];
             const discrepa = discrepaExcel(v, excel);
+            const metricasFila = capacidad.metricas ? METRICAS_DIGITALES.filter(c => DEF_VARIABLE[c].depende === v.campo) : [];
+            const estadoFila = { ...actual.t.decisiones, ...oficialesActual, ...metricasGuardar.cambios };
             return <div key={v.campo} role="row" className={`radar-campo e-${v.estado}${discrepa ? ' discrepa' : ''}`}>
               <span role="cell" className="radar-campo-nombre"><kbd>{i + 1}</kbd>{meta.etiqueta}</span>
               <span role="cell" className="radar-excel" title="Valor original del Excel (no se modifica)">{excelTexto(excel)}</span>
@@ -921,8 +977,23 @@ export default function RadarDigitalIT1() {
                     aria-label={`${meta.etiqueta}: comprobado que no tiene`}><Ban size={14}/> No tiene</button>
                 </>}
               </span>
+              {!!metricasFila.length && filaActual && v.decision && <div role="cell" className="radar-metricas">
+                {v.decision.valor === 'no' ? <small>{v.campo === 'googleBusiness' ? 'Reseñas' : 'Seguidores'} · No aplica</small>
+                  : metricasFila.map(campo => estadoMetrica(estadoFila, campo) === 'no-aplica'
+                    ? <small key={campo}>{DEF_VARIABLE[campo].etiqueta} · No aplica</small>
+                    : <MetricaRadar key={claveMetricas + campo} campo={campo}
+                    excel={datoRevisionGeneral(filaActual.registro, campo)}
+                    entrada={entradasMetricas[campo] ?? ''} guardado={oficialesActual[campo]}
+                    ocupado={guardandoDigital} editar={valor => editarMetrica(campo, valor)}
+                    rectificar={(d, motivo) => rectificar(campo, d, motivo)}/>)}
+              </div>}
             </div>;
           })}
+          {capacidad.metricas && filaActual && <div role="row" className="radar-campo">
+            <strong role="cell">Nº redes</strong>
+            <span role="cell" title="Excel original">{datoRevisionGeneral(filaActual.registro, 'numRedes') || '—'}</span>
+            <span role="cell">{redesOficiales(oficialesActual) ?? 'Pendiente de confirmar las tres redes'}</span>
+          </div>}
         </div>
         {rectificando && oficialesActual[rectificando] && <FormRectificar key={actual.n.id + rectificando} campo={rectificando}
           etiqueta={CAMPOS_RADAR.find((c) => c.clave === rectificando)!.etiqueta}
@@ -934,7 +1005,7 @@ export default function RadarDigitalIT1() {
             {actual.oficial.anteriores?.length ? ` · ${actual.oficial.anteriores.length} revisiones de ocupantes anteriores (no se reutilizan)` : ''}</summary>
           <ul>
             {(actual.oficial.rectificaciones ?? []).map((x, k) => <li key={'r' + k}>{new Date(x.fecha).toLocaleString('es-ES')} ·
-              {' '}{CAMPOS_RADAR.find((c) => c.clave === x.campo)?.etiqueta}: {resumenDecision(x.anterior)} → {x.nueva ? resumenDecision(x.nueva) : 'retirada (pendiente)'} · «{x.motivo}»</li>)}
+              {' '}{CAMPOS_RADAR.find((c) => c.clave === x.campo)?.etiqueta ?? DEF_VARIABLE[x.campo].etiqueta}: {resumenHistorico(x.campo, x.anterior)} → {x.nueva ? resumenHistorico(x.campo, x.nueva) : 'retirada'} · «{x.motivo}»</li>)}
             {(actual.oficial.anteriores ?? []).map((x, k) => <li key={'a' + k}>Ocupante anterior: {x.identidad?.nombre} ({x.identidad?.direccion}, {x.identidad?.numero}) ·
               {' '}{Object.keys(x.decisiones ?? {}).length} campos · {x.fecha ? new Date(x.fecha).toLocaleDateString('es-ES') : ''}</li>)}
           </ul>
@@ -950,9 +1021,9 @@ export default function RadarDigitalIT1() {
         </label>
 
         {fuente?.aplicarRevisionDigitalReal && <div className="radar-categoria" role="group" aria-label="Guardar revisión digital oficial">
-          <span>{Object.keys(oficialesActual).length}/6 guardados · {Object.keys(pendientesGuardar).length} decisiones nuevas listas para guardar. Las no comprobadas quedan pendientes.
+          <span>{capacidad.metricas ? Object.keys(oficialesActual).length + ' campos' : Object.keys(oficialesActual).length + '/6'} guardados · {Object.keys(pendientesGuardar).length + Object.keys(metricasGuardar.cambios).length} decisiones nuevas listas para guardar. Las no comprobadas quedan pendientes.
             {retenidasV1 > 0 && ` ${retenidasV1} «sí sin enlace» se quedan en el borrador hasta aplicar la migración 0019.`}</span>
-          <button type="button" className="btn s" disabled={!permisoDigital || guardandoDigital || !Object.keys(pendientesGuardar).length}
+          <button type="button" className="btn s" disabled={!permisoDigital || guardandoDigital || metricasGuardar.invalida || !(Object.keys(pendientesGuardar).length + Object.keys(metricasGuardar.cambios).length)}
             onClick={() => void guardarOficial()}><ShieldCheck size={15}/>{guardandoDigital ? 'Guardando…' : 'Guardar en censo'}</button>
           {!permisoDigital && <small>El servidor todavía no autoriza esta escritura.</small>}
         </div>}
@@ -963,6 +1034,9 @@ export default function RadarDigitalIT1() {
             No se guardan en el censo hasta que las reconfirmes.</span>
           <button type="button" className="btn s" disabled={guardandoDigital} onClick={reconfirmar}>Reconfirmar para este negocio</button>
         </div>}
+        {borradorMetricasAnterior && <p className="radar-falta" role="note">
+          El censo cambió mientras editabas las métricas. Vuelve a introducir los valores que quieras confirmar.
+        </p>}
         {bloqueoAvance && <p className="radar-falta" role="note">{bloqueoAvance}</p>}
         <div className="radar-pie">
           <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar()}>
@@ -1033,6 +1107,9 @@ function Categoria({ c, d, decidir }: {
 
 const resumenDecision = (d: DecisionDigitalRegistro) => d.valor === 'no' ? 'No tiene'
   : !d.url ? 'Sí (sin enlace)' : esBusquedaMaps(d) ? 'Sí (búsqueda en Maps)' : `Sí (${corta(d.url)})`;
+
+const resumenHistorico = (campo: CampoRadar | CampoMetricaDigital, d: DecisionDigitalRegistro | DecisionMetricaDigital) =>
+  (METRICAS_DIGITALES as readonly string[]).includes(campo) ? textoMetrica(d as DecisionMetricaDigital) : resumenDecision(d as DecisionDigitalRegistro);
 
 /** Rectificación supervisada: nuevo valor (o retirada) y motivo obligatorio. El valor anterior queda en el historial. */
 function FormRectificar({ campo, etiqueta, actual, enlace, ocupado, cancelar, enviar }: {

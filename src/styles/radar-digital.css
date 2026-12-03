@@ -165,3 +165,13 @@ details.radar-fuentes > summary { cursor: pointer; }
   .radar-oficial-barra { width: 100%; }
   .radar-acciones-cab { flex-wrap: wrap; }
 }
+
+.radar-metricas { grid-column: 1 / -1; display: grid; gap: 6px; }
+.radar-metricas:empty { display: none; }
+.radar-metrica { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.radar-metrica input { width: 12rem; max-width: 100%; }
+.radar-metrica small { color: var(--tinta-3); }
+.radar-metrica [aria-invalid="true"] { border-color: #b42318; }
+@media (max-width: 640px) {
+  .radar-metricas { grid-row: 4; }
+}

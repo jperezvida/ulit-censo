@@ -1,3 +1,5 @@
+import ExcelJS from 'exceljs';
+import { generarXlsxRevisionGeneral } from './exportacionRevisionXlsx';
 import { describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
 import type { BaseDatos } from './db';
@@ -64,7 +66,7 @@ describe('Exportación 2026 · datos efectivos de revisión', () => {
   });
 
   it('incluye las 28 cabeceras reales del itinerario más trazabilidad', () => {
-    expect(COLUMNAS_REVISION_GENERAL_2026.length).toBe(50);
+    expect(COLUMNAS_REVISION_GENERAL_2026.length).toBe(51);
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Revisión digital (6 campos)');
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Venta online confirmada');
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Revisión franquicia');
@@ -178,6 +180,53 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     const g = exportarRevisionGeneral(db, 'c26', 'it2').filas[0];
     expect(g[cab('web')]).toBe('0');
     expect(g['ULIT · Revisión digital (6 campos)']).toBe('0 de 6 confirmados');
+  });
+
+  it('exporta las métricas en las columnas originales y documenta su procedencia en el XLSX', async () => {
+    const db = escenario();
+    const cab = (clave: string) => PERFIL_ITINERARIO_28.columnas.find(c => c.clave === clave)!.cabecera;
+    const traza = 'ULIT · Métricas digitales y procedencia';
+    for (const id of ['r1', 'r2']) Object.assign(db.registros[id].datos, {
+      [cab('numResenas')]: '21', [cab('respondeResenas')]: '1', [cab('seguidoresInstagram')]: '45',
+      [cab('seguidoresFacebook')]: '9', [cab('numRedes')]: '3',
+    });
+    db.revisionesDigitalRegistros = { r2: { id: 'r2', registroId: 'r2', campanaId: 'c26',
+      identidad: { nombre: 'Panadería', direccion: 'Calle Mayor', numero: '9' },
+      decisiones: { googleBusiness: { valor: 'si' }, numResenas: { valor: 0 },
+        instagram: { valor: 'si' }, seguidoresInstagram: { valor: 42900, aproximado: true },
+        facebook: { valor: 'si' }, seguidoresFacebook: { valor: 'sin-info' },
+        twitter: { valor: 'no' }, web: { valor: 'no' }, ventaOnline: { valor: 'no' } },
+      porId: 'responsable', fecha: '2026-12-03T10:00:00Z' } };
+    const exportacion = exportarRevisionGeneral(db, 'c26');
+    const f = exportacion.filas.find(x => x['ULIT · Registro origen'] === 'r2')!;
+    const vacio = exportacion.filas.find(x => x['ULIT · Registro origen'] === 'r1')!;
+    expect(f[cab('numResenas')]).toBe('0');
+    expect(f[cab('respondeResenas')]).toBe('');
+    expect(f[cab('seguidoresInstagram')]).toBe('42900');
+    expect(f[cab('seguidoresFacebook')]).toBe('');
+    expect(f[cab('numRedes')]).toBe('2');
+    expect(f[traza]).toContain('confirmado (aproximado) (Excel: 45)');
+    expect(f[traza]).toContain('sin información (Excel: 9)');
+    expect(vacio[cab('numResenas')]).toBe('');
+    expect(vacio[cab('numRedes')]).toBe('');
+    expect(exportacion.resumen).toMatchObject({ digitalCompleta: 1, redesCalculadas: 1 });
+
+    const wb = new ExcelJS.Workbook();
+    const bytes = await generarXlsxRevisionGeneral(exportacion);
+    await wb.xlsx.load(bytes.slice().buffer as ArrayBuffer);
+    const hoja = wb.getWorksheet('Datos 2026')!;
+    const fila = exportacion.filas.indexOf(f) + 2;
+    expect(hoja.columnCount).toBe(28);
+    expect(hoja.getCell(fila, PERFIL_ITINERARIO_28.columnas.findIndex(c => c.clave === 'numRedes') + 1).value).toBe('2');
+    expect(wb.getWorksheet('Origen y correcciones')!.getRow(fila).values).toContain(f[traza]);
+
+    delete db.revisionesDigitalRegistros.r2.decisiones.twitter;
+    expect(exportarRevisionGeneral(db, 'c26', 'it2').filas[0][cab('numRedes')]).toBe('');
+    db.revisionesDigitalRegistros.r2.identidad.nombre = 'Ocupante anterior';
+    const nueva = exportarRevisionGeneral(db, 'c26', 'it2').filas[0];
+    expect(nueva[cab('numResenas')]).toBe('21');
+    expect(nueva[traza]).toContain('histórico, pendiente');
+    expect(nueva[traza]).not.toContain('aproximado');
   });
 
   it('revisión digital oficial: «sí sin enlace», búsqueda de Maps, rectificación, retirada y pendientes', () => {

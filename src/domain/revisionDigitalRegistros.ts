@@ -1,3 +1,4 @@
+import { estadoMetrica, METRICAS_DIGITALES } from './metricasDigitalesRegistro';
 import type { CampoDigitalRegistro, DecisionDigitalRegistro, RevisionDigitalRegistro } from './types';
 import type { BaseDatos } from './db';
 import { auditarRevisionGeneral, datoRevisionGeneral, type FilaRevisionGeneral } from './revisionGeneral';
@@ -73,9 +74,10 @@ export function textoDecisionDigital(d?: DecisionDigitalRegistro): string {
 /** Decisiones que exigen la 0019 en el servidor («sí» sin enlace o búsqueda marcada). */
 export const requiereV2 = (d: DecisionDigitalRegistro) => d.valor === 'si' && (!d.url || d.tipo === 'busqueda');
 
-export function digitalRegistroCompleta(r?: RevisionDigitalRegistro): boolean {
+export function digitalRegistroCompleta(r?: RevisionDigitalRegistro, conMetricas = false): boolean {
   const d = decisionesDigitalValidas(r?.decisiones);
-  return CAMPOS_DIGITAL_REGISTRO.every(c => !!d[c]);
+  return CAMPOS_DIGITAL_REGISTRO.every(c => !!d[c])
+    && (!conMetricas || METRICAS_DIGITALES.every(c => estadoMetrica(r?.decisiones ?? {}, c) !== 'pendiente'));
 }
 
 /** Revisión por fila: jamás deduce ausencia de un fallo ni incrementa el contador físico. */
