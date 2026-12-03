@@ -17,15 +17,18 @@ import { MetricaRadar } from './MetricaRadar';
 import { enlacesBusquedaRadar, negociosCampanaRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
 import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
-  bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, csvRadar, discrepaExcel, emparejarOSM,
-  fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio, trabajoDe, type OficialesRadar,
-  borradorAplicable, reconfirmarBorrador,
-  investigarNegocio, leerResultadosAuto, causaFallo, completarConOSM, continuarSinOSM, esFalloOSM, leerTrabajos, nivelEvidencia, resultadoVigente,
-  sanearResultado, trabajosDesdeTexto, turnosEspaciados, trabajoVacio, unirEvidencias, vistaCampo,
+  bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, discrepaExcel, emparejarOSM,
+  guardarResultadosAuto, huellaNegocio,
+  investigarNegocio, leerResultadosAuto, causaFallo, completarConOSM, continuarSinOSM, esFalloOSM, nivelEvidencia, resultadoVigente,
+  sanearResultado, turnosEspaciados, trabajoVacio, unirEvidencias, vistaCampo,
   nivelCoincidencia, TEXTO_COINCIDENCIA, type AporteExterno,
   type BandejaRadar, type CampoRadar, type EvidenciaRadar, type LugarOSM, type MarcaWikidata,
   type PaginaRadar, type ResultadoAuto, type ResultadosAuto, type ServiciosRadar, type TrabajoRadar, type TrabajosRadar,
 } from '../../domain/radarInvestigacion';
+import {
+  borradorAplicable, csvRadar, fusionarTrabajos, guardarTrabajos, leerTrabajos, reconfirmarBorrador, trabajoDe,
+  trabajosDesdeTexto, type OficialesRadar, type RectificacionRadar,
+} from '../../domain/radarTrabajo';
 import { aplicaOverture, aporteOverture, CARGA_OVERTURE, RELEASE_OVERTURE, type CapaOverture } from '../../domain/radarOverture';
 import '../../styles/radar-digital.css';
 
@@ -726,7 +729,7 @@ export default function RadarDigitalIT1() {
 
   const exportarCSV = () => {
     const oficialesCsv: OficialesRadar = {};
-    const rectificaciones: NonNullable<Parameters<typeof csvRadar>[3]> = {};
+    const rectificaciones: Record<string, readonly RectificacionRadar[]> = {};
     for (const { n, oficial } of filas) {
       if (!oficial) continue;
       oficialesCsv[n.id] = oficial.decisiones;

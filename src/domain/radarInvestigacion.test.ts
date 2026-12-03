@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { analizarPagina, esEnlaceFichaGoogle } from './radarAnalisisWeb';
 import { CLAVE_RADAR, type NegocioPiloto } from './radarDigitalIT1';
 import {
-  bandejaDe, campoDeEnlace, camposExcelSinEnlace, causaFallo, confirmarRelacionadas, csvRadar, dominiosProbables, emparejarOSM,
-  evidenciasPagina, fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio,
-  investigarNegocio, leerResultadosAuto, leerTrabajos, lugaresDesdeEtiquetas, marcaDesdeWikidata,
+  bandejaDe, campoDeEnlace, camposExcelSinEnlace, causaFallo, confirmarRelacionadas, dominiosProbables, emparejarOSM,
+  evidenciasPagina, guardarResultadosAuto, huellaNegocio,
+  investigarNegocio, leerResultadosAuto, lugaresDesdeEtiquetas, marcaDesdeWikidata,
   mencionesEnTexto, nivelEvidencia, nombresEquivalentes, perfilDesdeValor, resultadoVigente,
-  trabajoVacio, vistaCampo, webSegura, trabajoDe, reconfirmarBorrador, trabajosDesdeTexto, type EvidenciaRadar, type LugarOSM, type ServiciosRadar,
+  trabajoVacio, vistaCampo, webSegura, type EvidenciaRadar, type LugarOSM, type ServiciosRadar,
 } from './radarInvestigacion';
+
+import { csvRadar, fusionarTrabajos, guardarTrabajos, leerTrabajos, reconfirmarBorrador, trabajoDe, trabajosDesdeTexto } from './radarTrabajo';
 
 const MUNICIPIO = 'Medina del Campo';
 const negocio = (p: Partial<NegocioPiloto> = {}): NegocioPiloto => ({
