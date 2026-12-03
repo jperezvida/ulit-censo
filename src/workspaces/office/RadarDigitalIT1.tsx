@@ -186,8 +186,8 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   const oficialesActual = actual?.oficial?.decisiones ?? {};
   const confirmaciones = decisionesDigitalValidas(actual?.t.decisiones);
   const pendientesGuardar = Object.fromEntries(Object.entries(confirmaciones).filter(([k]) => !oficialesActual[k as CampoRadar])) as typeof confirmaciones;
-  const guardarOficial = async () => {
-    if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(pendientesGuardar).length) return;
+  const guardarOficial = async (nuevas = pendientesGuardar) => {
+    if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(nuevas).length) return;
     if (fuente.estadoColaCategoriaIT1?.pendientes.length || fuente.estadoColaFranquiciaIT1?.pendientes.length) {
       setMensaje('Termina primero los guardados pendientes de otras revisiones.'); return;
     }
@@ -195,7 +195,7 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     if (!f) return;
     guardadoEnCurso.current = true; setGuardandoDigital(true);
     try {
-      const cambio = await guardarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), pendientesGuardar);
+      const cambio = await guardarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), nuevas);
       fuente.aplicarRevisionDigitalReal(cambio);
       setMensaje(`${actual.n.nombre}: ${Object.keys(cambio.revision.decisiones).length}/6 campos confirmados por el servidor.`);
     } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo confirmar el guardado.'); }
@@ -462,6 +462,23 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
         : { valor: 'no', fecha: new Date().toISOString() };
       return { ...t, decisiones, estado: 'pendiente' };
     });
+  };
+  /** Confirmación humana de la búsqueda, no del Place ID ni de una URL leída de otra pestaña. */
+  const confirmarBusquedaMaps = () => {
+    if (!actual || oficialesActual.googleBusiness || actual.t.decisiones.googleBusiness || guardandoDigital || guardadoEnCurso.current) return;
+    const url = enlacesBusquedaRadar(actual.n).google;
+    const decision = decisionesDigitalValidas({ googleBusiness: { valor: 'si', url } });
+    if (!decision.googleBusiness) { setMensaje('El enlace de búsqueda no es válido. Pega el enlace de la ficha.'); return; }
+    if (fuente?.aplicarRevisionDigitalReal) {
+      if (!permisoDigital || !fuente.versionReal) { setMensaje('El servidor no autoriza el guardado. Vuelve a iniciar sesión o recarga.'); return; }
+      // Solo este campo, sin arrastrar otras confirmaciones pendientes del borrador.
+      void guardarOficial(decision);
+    } else {
+      if (url.length > 500) { setMensaje('El enlace de búsqueda es demasiado largo para el borrador. Pega el enlace de la ficha.'); return; }
+      actualizar(actual.n.id, t => ({ ...t, estado: 'pendiente', decisiones: { ...t.decisiones,
+        googleBusiness: { valor: 'si', url, fecha: new Date().toISOString() } } }));
+      setMensaje('Búsqueda en Maps confirmada en borrador; no guardada en el censo oficial.');
+    }
   };
   const decidirNo = (campo: CampoRadar) => actual && !oficialesActual[campo] && !guardandoDigital && actualizar(actual.n.id, (t) => ({
     ...t, estado: 'pendiente', decisiones: { ...t.decisiones, [campo]: { valor: 'no', fecha: new Date().toISOString() } },
@@ -749,7 +766,9 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
               <span role="cell" className="radar-propuesta">
                 <span className={`radar-estado s-${v.estado}`}>{v.estado === 'confirmado'
                   ? (oficialesActual[v.campo] ? (v.decision!.valor === 'si' ? 'Guardado en censo: Sí' : 'Guardado en censo: No') : (v.decision!.valor === 'si' ? 'Confirmado por ti: Sí' : 'Confirmado por ti: No tiene')) : TEXTO_ESTADO[v.estado]}</span>
-                {v.decision?.url && <Enlace url={v.decision.url}>{corta(v.decision.url)}</Enlace>}
+                {v.decision?.url && <Enlace url={v.decision.url}>{v.campo === 'googleBusiness' &&
+                  v.decision.url.startsWith('https://www.google.com/maps/search/?api=1&query=') &&
+                  !new URL(v.decision.url).searchParams.has('query_place_id') ? 'Búsqueda en Maps confirmada' : corta(v.decision.url)}</Enlace>}
                 {v.decision?.manual && <span className="radar-chip">Pegado por ti</span>}
                 {!v.decision && v.propuesta && <Evidencia e={v.propuesta}/>}
                 {!v.decision && v.alternativas.slice(0, 2).map((a) => <span key={a.url} className="radar-alternativa">
@@ -769,6 +788,10 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
                     aria-label={`${meta.etiqueta}: confirmar propuesta`}><CheckCircle2 size={14}/> Sí</button>}
                   {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s" onClick={() => descartar(v.propuesta!)}
                     aria-label={`${meta.etiqueta}: la coincidencia no corresponde`}><XCircle size={14}/> No es</button>}
+                  {v.campo === 'googleBusiness' && <button type="button" {...SIN_FOCO} className="btn s ok"
+                    disabled={guardandoDigital || (!!fuente?.aplicarRevisionDigitalReal && !permisoDigital)}
+                    title="He comprobado en Maps que la búsqueda corresponde a este negocio. Se conserva el enlace de búsqueda, no el identificador de ficha."
+                    onClick={confirmarBusquedaMaps}><CheckCircle2 size={14}/>{fuente?.aplicarRevisionDigitalReal ? 'Es correcto y guardar' : 'Es correcto'}</button>}
                   <button type="button" {...SIN_FOCO} className="btn s" onClick={() => decidirNo(v.campo)}
                     aria-label={`${meta.etiqueta}: comprobado que no tiene`}><Ban size={14}/> No tiene</button>
                 </>}
