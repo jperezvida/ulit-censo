@@ -1,6 +1,6 @@
 import { LIMITE_ENTRADA_METRICA, METRICAS_DIGITALES, padreMetrica } from './metricasDigitalesRegistro';
 import { progresoDigitalRegistro } from './revisionDigitalRegistros';
-import type { DecisionesOficialesDigitales } from './types';
+import type { CampoMetricaDigital, DecisionesOficialesDigitales } from './types';
 import { leerBorradoresRadar, REDES_RADAR, type NegocioPiloto } from './radarDigitalIT1';
 import {
   CAMPOS_RADAR, esCampo, fechaValida, huellaNegocio, perfilDesdeValor, trabajoVacio, urlCampo, webSegura,
