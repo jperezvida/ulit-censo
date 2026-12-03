@@ -450,3 +450,6 @@
   .ctx-camp { display: none; }
 }
 .menu { max-width: calc(100vw - 20px); }
+
+/* Mientras se descarga un área (carga diferida de rutas). */
+.cargando-area { padding: 24px; color: #61718a; font-size: 14px; }
