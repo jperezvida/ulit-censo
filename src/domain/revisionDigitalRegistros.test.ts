@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
-import { CAMPOS_DIGITAL_REGISTRO, decisionesDigitalValidas, digitalRegistroCompleta, prepararDigitalRegistros } from './revisionDigitalRegistros';
+import { CAMPOS_DIGITAL_REGISTRO, esBusquedaMaps, textoDecisionDigital, decisionesDigitalValidas, digitalRegistroCompleta, prepararDigitalRegistros } from './revisionDigitalRegistros';
 
 function fixture(){
   const db=baseVacia();
@@ -13,7 +13,21 @@ function fixture(){
 }
 describe('Revisión digital oficial por registro',()=>{
   it('solo guarda decisiones explícitas con enlaces HTTPS; no inventa ausencias',()=>{
-    expect(decisionesDigitalValidas({web:{valor:'si',url:'https://example.com'},instagram:{valor:'si',url:'javascript:alert(1)'},facebook:{valor:'no'},twitter:{valor:'pendiente'},googleBusiness:{valor:'si'}})).toEqual({web:{valor:'si',url:'https://example.com/'},facebook:{valor:'no'}});
+    expect(decisionesDigitalValidas({web:{valor:'si',url:'https://example.com'},instagram:{valor:'si',url:'javascript:alert(1)'},facebook:{valor:'no'},twitter:{valor:'pendiente'},googleBusiness:{valor:'si'}})).toEqual({web:{valor:'si',url:'https://example.com/'},facebook:{valor:'no'},googleBusiness:{valor:'si'}});
+  });
+  it('0019: «sí» sin enlace y búsqueda de Maps marcada; un enlace inválido nunca se rebaja a «sí sin enlace»',()=>{
+    const maps='https://www.google.com/maps/search/?api=1&query=Tienda%20ficticia';
+    expect(decisionesDigitalValidas({
+      googleBusiness:{valor:'si',url:maps,tipo:'busqueda'},
+      web:{valor:'si',url:'https://a.es/',tipo:'busqueda'},
+      instagram:{valor:'si',url:'http://a.es/'},
+      facebook:{valor:'si',url:''},
+    })).toEqual({googleBusiness:{valor:'si',url:maps,tipo:'busqueda'}});
+    expect(esBusquedaMaps({url:maps})).toBe(true);
+    expect(esBusquedaMaps({url:maps+'&query_place_id=ChIJ'})).toBe(false);
+    expect(textoDecisionDigital({valor:'si'})).toBe('Sí (sin enlace)');
+    expect(textoDecisionDigital({valor:'no'})).toBe('No tiene');
+    expect(textoDecisionDigital({valor:'si',url:maps,tipo:'busqueda'})).toMatch(/^Sí · búsqueda en Maps confirmada: https/);
   });
   it('nunca oficializa enlaces a IP, puertos ni credenciales (igual que la RPC 0018)',()=>{
     expect(decisionesDigitalValidas({web:{valor:'si',url:'https://192.168.1.1/'},instagram:{valor:'si',url:'https://[::1]/'},

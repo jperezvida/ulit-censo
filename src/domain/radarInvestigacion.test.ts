@@ -277,6 +277,20 @@ describe('Radar · conservación de borradores', () => {
     expect(fila).toContain('Sí;Sí;https://a.es/');
     expect(fila).toContain('No;No;');
     expect(fila).toContain('Sin comprobar');
+    expect(fila).toContain(';Pendiente;Sin guardar;');
+  });
+  it('CSV: lo guardado en el censo prevalece; «sí» sin enlace y búsqueda de Maps se distinguen; borrador de otro ocupante no', () => {
+    const n = negocio({});
+    const maps = 'https://www.google.com/maps/search/?api=1&query=x';
+    const csv = csvRadar([n], { r1: { ...trabajoVacio(), decisiones: { web: { valor: 'no', fecha: '' }, instagram: { valor: 'si', url: 'https://www.instagram.com/a', fecha: '' } } } },
+      { r1: { web: { valor: 'si' }, googleBusiness: { valor: 'si', url: maps, tipo: 'busqueda' } } });
+    const fila = csv.split('\r\n')[1];
+    expect(fila).toContain(';2/6;');
+    expect(fila).toContain('Sí;(sin enlace)');
+    expect(fila).toContain(`Búsqueda en Maps: ${maps}`);
+    expect(fila).toContain('https://www.instagram.com/a');
+    const otro = csvRadar([n], { r1: { ...trabajoVacio(), huella: 'otro|negocio|1', decisiones: { web: { valor: 'no', fecha: '' } } } });
+    expect(otro.split('\r\n')[1]).not.toMatch(/;No;;/);
   });
 });
 

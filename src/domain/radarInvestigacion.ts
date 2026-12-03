@@ -558,7 +558,8 @@ const sinBarra = (u: string) => u.replace(/\/+$/, '').replace(/^https:\/\/www\./
 
 // ───────────────────────── Decisiones humanas ─────────────────────────
 
-export interface DecisionRadar { valor: 'si' | 'no'; url?: string; fecha: string; manual?: boolean }
+/** `tipo: 'busqueda'`: búsqueda pública de Maps confirmada a mano (no es el enlace directo a la ficha). */
+export interface DecisionRadar { valor: 'si' | 'no'; url?: string; tipo?: 'busqueda'; fecha: string; manual?: boolean }
 /** Aceptar o descartar la categoría propuesta. Solo borrador del Radar: no toca el censo. */
 export interface DecisionCategoria { valor: 'si' | 'no'; id: string; etiqueta: string; fecha: string }
 export interface TrabajoRadar {
@@ -570,6 +571,9 @@ export interface TrabajoRadar {
   categoria?: DecisionCategoria;
   estado: 'pendiente' | 'revisado';
   actualizado: string;
+  /** Huella (nombre, calle y número) del negocio al que pertenece el borrador. Si el registro cambia
+   * de ocupante o se corrige su identidad, el borrador anterior no se aplica al nuevo. */
+  huella?: string;
 }
 export type TrabajosRadar = Record<string, TrabajoRadar>;
 export const trabajoVacio = (): TrabajoRadar => ({ decisiones: {}, descartadas: [], manuales: {}, estado: 'pendiente', actualizado: '' });
@@ -730,7 +734,9 @@ function trabajoValido(dato: unknown): TrabajoRadar | null {
     if (x.valor !== 'si' && x.valor !== 'no') continue;
     const url = x.url === undefined ? undefined : urlCampo(campo, x.url);
     if (x.url !== undefined && !url) continue;
-    t.decisiones[campo] = { valor: x.valor, ...(url ? { url } : {}), fecha: fechaValida(x.fecha) ? x.fecha : '', ...(x.manual ? { manual: true } : {}) };
+    const busqueda = x.tipo === 'busqueda' && campo === 'googleBusiness' && !!url?.startsWith('https://www.google.com/maps/search/');
+    t.decisiones[campo] = { valor: x.valor, ...(url ? { url } : {}), ...(busqueda ? { tipo: 'busqueda' as const } : {}),
+      fecha: fechaValida(x.fecha) ? x.fecha : '', ...(x.manual ? { manual: true } : {}) };
   }
   if (Array.isArray(d.descartadas)) {
     t.descartadas = d.descartadas.filter((k): k is string => typeof k === 'string' && k.length < 600
@@ -746,7 +752,14 @@ function trabajoValido(dato: unknown): TrabajoRadar | null {
   }
   t.estado = d.estado === 'revisado' ? 'revisado' : 'pendiente';
   t.actualizado = fechaValida(d.actualizado) ? d.actualizado! : '';
+  if (typeof d.huella === 'string' && d.huella.length <= 600) t.huella = d.huella;
   return t;
+}
+
+/** Borrador aplicable a este negocio: sin huella (anterior a esta comprobación) o con la misma identidad. */
+export function trabajoDe(trabajos: TrabajosRadar, n: NegocioPiloto): TrabajoRadar | undefined {
+  const t = trabajos[n.id];
+  return t && (!t.huella || t.huella === huellaNegocio(n)) ? t : undefined;
 }
 export function trabajosDesdeTexto(raw: string | null): TrabajosRadar {
   if (!raw || raw.length > 1_000_000) return {};
@@ -876,20 +889,31 @@ const celda = (v: string) => {
   const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-/** CSV para revisar o integrar después: valor del Excel, propuesta confirmada y evidencia. */
-export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar): string {
-  const cab = ['Fila', 'Nombre', 'Dirección', 'Investigación',
+/** Decisiones oficiales mínimas para el CSV (evita depender del tipo del censo). */
+export type OficialesRadar = Record<string, Partial<Record<CampoRadar, { valor: 'si' | 'no'; url?: string; tipo?: 'busqueda' }>>>;
+/**
+ * CSV para revisar o integrar después: valor del Excel, decisión y evidencia.
+ * Lo guardado en el censo prevalece sobre el borrador local; la columna «Guardado en censo» lo distingue.
+ * El borrador de otro ocupante (huella distinta) no se exporta.
+ */
+export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar, oficiales: OficialesRadar = {}): string {
+  const cab = ['Fila', 'Nombre', 'Dirección', 'Investigación', 'Guardado en censo',
     ...CAMPOS_RADAR.flatMap((c) => [`${c.etiqueta} · Excel`, `${c.etiqueta} · Radar`, `${c.etiqueta} · Evidencia`]),
     'Categoría propuesta · Radar'];
   const sn = (v: string) => v.trim() === '1' ? 'Sí' : v.trim() === '0' ? 'No' : '';
   const filas = negocios.map((n) => {
-    const t = trabajos[n.id] ?? trabajoVacio();
+    const t = trabajoDe(trabajos, n) ?? trabajoVacio();
+    const of = oficiales[n.id] ?? {};
+    const guardados = CAMPOS_RADAR.filter((c) => of[c.clave]).length;
     return [String(n.fila), n.nombre, `${n.direccion}, ${n.numero}`, t.estado === 'revisado' ? 'Revisada' : 'Pendiente',
+      guardados ? `${guardados}/6` : 'Sin guardar',
       ...CAMPOS_RADAR.flatMap((c) => {
-        const d = t.decisiones[c.clave];
-        return [sn(n.datosExcel[c.clave]), d ? (d.valor === 'si' ? 'Sí' : 'No') : 'Sin comprobar', d?.url ?? ''];
+        const d = of[c.clave] ?? t.decisiones[c.clave];
+        const evidencia = !d || d.valor === 'no' ? '' : !d.url ? '(sin enlace)'
+          : d.tipo === 'busqueda' ? `Búsqueda en Maps: ${d.url}` : d.url;
+        return [sn(n.datosExcel[c.clave]), d ? (d.valor === 'si' ? 'Sí' : 'No') : 'Sin comprobar', evidencia];
       }),
       t.categoria?.valor === 'si' ? t.categoria.etiqueta : ''];
   });
-  return '﻿' + [cab, ...filas].map((f) => f.map(celda).join(';')).join('\r\n');
+  return '\ufeff' + [cab, ...filas].map((f) => f.map(celda).join(';')).join('\r\n');
 }

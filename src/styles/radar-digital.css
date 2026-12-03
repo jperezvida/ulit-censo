@@ -141,3 +141,27 @@
 .radar-categoria { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 8px 10px; margin: 8px 0; border: 1px solid #e2e7ef; border-radius: 8px; font-size: 13px; }
 .radar-categoria-texto { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-width: 0; }
+
+/* Estado oficial (censo) frente a borrador: barra compacta de completos y parciales. */
+.radar-oficial { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; font-size: 12.5px; color: var(--tinta-3); flex-wrap: wrap; }
+.radar-oficial b { color: var(--tinta); font-variant-numeric: tabular-nums; }
+.radar-oficial-barra { display: inline-flex; width: 160px; height: 6px; border-radius: 3px; background: var(--linea); overflow: hidden; flex: none; }
+.radar-oficial-barra .o-completo { background: var(--e-ok); }
+.radar-oficial-barra .o-parcial { background: var(--e-aviso); }
+details.radar-fuentes { display: block; }
+details.radar-fuentes > summary { cursor: pointer; }
+.radar-guardados { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; padding: 0 5px; border-radius: 8px;
+  background: var(--azul-suave); color: var(--navy); line-height: 18px; }
+.radar-guardados.completo { background: var(--e-ok); color: #fff; }
+.radar-rectificar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 10px;
+  border: 1px solid var(--e-aviso); border-radius: var(--radio-s); background: var(--superficie); font-size: 13px; }
+.radar-rectificar label { display: inline-flex; align-items: center; gap: 6px; }
+.radar-rectificar-motivo { flex: 1 1 260px; }
+.radar-rectificar-motivo input { flex: 1; min-width: 0; }
+.radar-historial { font-size: 12.5px; color: var(--tinta-3); margin: 6px 0; }
+.radar-historial summary { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.radar-historial ul { margin: 4px 0 0 18px; padding: 0; }
+@media (max-width: 640px) {
+  .radar-oficial-barra { width: 100%; }
+  .radar-acciones-cab { flex-wrap: wrap; }
+}

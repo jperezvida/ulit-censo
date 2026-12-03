@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, Ban, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPaste, Download, ExternalLink,
-  LoaderCircle, RefreshCw, ScanSearch, ShieldCheck, Undo2, Upload, XCircle,
+  ArrowLeft, Ban, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPaste, Download, ExternalLink, History,
+  LoaderCircle, PenLine, RefreshCw, ScanSearch, Search, ShieldCheck, Undo2, Upload, XCircle,
 } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { clienteServidor } from '../../store/clienteSupabase';
-import { capacidadDigitalReal, guardarDigitalReal } from '../../store/revisionDigitalReal';
-import { CAMPOS_DIGITAL_REGISTRO, decisionesDigitalValidas, digitalRegistroCompleta, identidadDigital, prepararDigitalRegistros } from '../../domain/revisionDigitalRegistros';
-import { enlacesBusquedaRadar, negociosCampanaRadar, negociosMuestraRealRadar, negociosPilotoRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
+import { capacidadDigitalReal, guardarDigitalReal, rectificarDigitalReal, SIN_CAPACIDAD, type CapacidadDigital } from '../../store/revisionDigitalReal';
+import { CAMPOS_DIGITAL_REGISTRO, decisionesDigitalValidas, digitalRegistroCompleta, esBusquedaMaps, identidadDigital, prepararDigitalRegistros, requiereV2, type DecisionesDigitalRegistro } from '../../domain/revisionDigitalRegistros';
+import type { DecisionDigitalRegistro } from '../../domain/types';
+import { enlacesBusquedaRadar, negociosCampanaRadar, type NegocioPiloto } from '../../domain/radarDigitalIT1';
 import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
   bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, csvRadar, discrepaExcel, emparejarOSM,
-  fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio,
+  fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio, trabajoDe, type OficialesRadar,
   investigarNegocio, leerResultadosAuto, causaFallo, completarConOSM, continuarSinOSM, esFalloOSM, leerTrabajos, nivelEvidencia, resultadoVigente,
   sanearResultado, trabajosDesdeTexto, turnosEspaciados, trabajoVacio, unirEvidencias, vistaCampo,
   nivelCoincidencia, TEXTO_COINCIDENCIA, type AporteExterno,
@@ -109,18 +110,19 @@ const SERVICIOS = (municipio: string, provincia?: string): ServiciosRadar => ({
   },
 });
 
-export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInicial?: 'piloto' | 'muestra' | 'campana' } = {}) {
+/** Investigación a fondo (OpenStreetMap + webs): lotes pequeños para respetar la política de Nominatim. */
+export const LOTE_A_FONDO = 25;
+
+export default function RadarDigitalIT1() {
   const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const [modo, setModo] = useState<'piloto' | 'muestra' | 'campana'>(modoInicial);
   const [itinerario, setItinerario] = useState('');
   const todos = useMemo(() => campana ? negociosCampanaRadar(db, campana.id) : [], [db, campana?.id]);
   const itinerarios = useMemo(() => [...new Set(todos.map((n) => n.itinerario ?? 'Sin itinerario'))]
     .sort((a,b) => a.localeCompare(b, 'es', { numeric: true })), [todos]);
-  const negocios = useMemo(() => !campana ? [] : modo === 'piloto' ? negociosPilotoRadar(db, campana.id)
-    : modo === 'muestra' ? negociosMuestraRealRadar(db, campana.id, 50)
-    : todos.filter((n) => !itinerario || n.itinerario === itinerario),
-  [db, campana?.id, modo, todos, itinerario]);
+  const negocios = useMemo(() => todos.filter((n) => !itinerario || n.itinerario === itinerario), [todos, itinerario]);
+  /** Identidad vigente de cada registro: los borradores se atan a ella. */
+  const huellas = useMemo(() => new Map(todos.map((n) => [n.id, huellaNegocio(n)])), [todos]);
   const municipio = (campana && db.municipios[campana.municipioId]?.nombre) || 'Medina del Campo';
   const provincia = (campana && db.municipios[campana.municipioId]?.provincia) || undefined;
   const [trabajos, setTrabajos] = useState<TrabajosRadar>(() => campana ? leerTrabajos(campana.id) : {});
@@ -133,14 +135,16 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   const [errorGuardado, setErrorGuardado] = useState(false);
   const [deshacer, setDeshacer] = useState<{ id: string; previo: TrabajoRadar; texto: string } | null>(null);
   const [pegado, setPegado] = useState('');
-  const [permisoDigital, setPermisoDigital] = useState(false);
+  const [capacidad, setCapacidad] = useState<CapacidadDigital>(SIN_CAPACIDAD);
+  const permisoDigital = capacidad.habilitada;
   const [guardandoDigital, setGuardandoDigital] = useState(false);
+  const [rectificando, setRectificando] = useState<CampoRadar | null>(null);
   const guardadoEnCurso = useRef(false);
   const oficiales = useMemo(() => new Map((campana ? prepararDigitalRegistros(db, campana.id) : []).map(x => [x.fila.id, x])), [db, campana?.id]);
   useEffect(() => {
     let vigente = true;
-    setPermisoDigital(false);
-    if (fuente?.aplicarRevisionDigitalReal) void capacidadDigitalReal().then(ok => { if (vigente) setPermisoDigital(ok); }).catch(() => {});
+    setCapacidad(SIN_CAPACIDAD);
+    if (fuente?.aplicarRevisionDigitalReal) void capacidadDigitalReal().then(c => { if (vigente) setCapacidad(c); }).catch(() => {});
     return () => { vigente = false; };
   }, [fuente?.aplicarRevisionDigitalReal, campana?.id]);
   // Caché de la capa de Overture: se descarga una vez por visita (y la cachea el navegador).
@@ -168,12 +172,13 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     return r && r.huella === huellaNegocio(n) ? r : undefined;
   }, [resultados]);
   const filas = useMemo(() => negocios.map((n, i) => {
-    const borrador = trabajos[n.id] ?? trabajoVacio();
+    // El borrador de otro ocupante (corrección de nombre o dirección) no se aplica.
+    const borrador = trabajoDe(trabajos, n) ?? trabajoVacio();
     const oficial = oficiales.get(n.id)?.revision;
     const decisiones = { ...borrador.decisiones };
     if (oficial) for (const campo of CAMPOS_DIGITAL_REGISTRO) {
       const d = oficial.decisiones[campo];
-      if (d) decisiones[campo] = { ...d, fecha: oficial.fecha };
+      if (d) decisiones[campo] = { valor: d.valor, ...(d.url ? { url: d.url } : {}), ...(esBusquedaMaps(d) ? { tipo: 'busqueda' as const } : {}), fecha: oficial.fecha };
     }
     const t = { ...borrador, decisiones };
     return { n, i, t, oficial, r: resultadoDe(n), bandeja: digitalRegistroCompleta(oficial) ? 'revisado' as const : bandejaDe(n, resultadoDe(n), t) };
@@ -184,28 +189,61 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     : filas.filter((f) => f.bandeja === filtro)), [filas, filtro]);
   const actual = visibles.find((f) => f.n.id === seleccionId) ?? visibles[0];
   const oficialesActual = actual?.oficial?.decisiones ?? {};
-  const confirmaciones = decisionesDigitalValidas(actual?.t.decisiones);
-  const pendientesGuardar = Object.fromEntries(Object.entries(confirmaciones).filter(([k]) => !oficialesActual[k as CampoRadar])) as typeof confirmaciones;
-  const guardarOficial = async (nuevas = pendientesGuardar) => {
-    if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(nuevas).length) return;
+  /**
+   * Decisiones del borrador que aún no están en el censo y que el servidor admite. Con la 0018,
+   * un «sí» sin enlace se queda en el borrador y una búsqueda de Maps se envía como enlace normal.
+   */
+  const pendientesDe = useCallback((decisiones: TrabajoRadar['decisiones'], oficialesYa: object): DecisionesDigitalRegistro => {
+    const out: DecisionesDigitalRegistro = {};
+    for (const [k, d] of Object.entries(decisionesDigitalValidas(decisiones)) as [CampoRadar, DecisionDigitalRegistro][]) {
+      if (k in oficialesYa) continue;
+      if (!d.url && d.valor === 'si' && !capacidad.sinEnlace) continue;
+      out[k] = d.tipo && !capacidad.busquedaMaps ? { valor: d.valor, url: d.url } : d;
+    }
+    return out;
+  }, [capacidad]);
+  const pendientesGuardar = pendientesDe(actual?.t.decisiones ?? {}, oficialesActual);
+  const retenidasV1 = Object.values(decisionesDigitalValidas(actual?.t.decisiones)).filter((d) => requiereV2(d) && !capacidad.sinEnlace && !d.url).length;
+  /** Guarda en el censo; devuelve si el servidor lo confirmó. */
+  const guardarOficial = async (nuevas = pendientesGuardar): Promise<boolean> => {
+    if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(nuevas).length) return false;
     if (fuente.estadoColaCategoriaIT1?.pendientes.length || fuente.estadoColaFranquiciaIT1?.pendientes.length) {
-      setMensaje('Termina primero los guardados pendientes de otras revisiones.'); return;
+      setMensaje('Termina primero los guardados pendientes de otras revisiones.'); return false;
     }
     const f = oficiales.get(actual.n.id)?.fila;
-    if (!f) return;
+    if (!f) return false;
     guardadoEnCurso.current = true; setGuardandoDigital(true);
     try {
       const cambio = await guardarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), nuevas);
       fuente.aplicarRevisionDigitalReal(cambio);
-      setMensaje(`${actual.n.nombre}: ${Object.keys(cambio.revision.decisiones).length}/6 campos confirmados por el servidor.`);
-    } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo confirmar el guardado.'); }
+      setMensaje(`${actual.n.nombre}: ${Object.keys(cambio.revision.decisiones).length}/6 campos guardados en el censo.`);
+      return true;
+    } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo confirmar el guardado.'); return false; }
+    finally { guardadoEnCurso.current = false; setGuardandoDigital(false); }
+  };
+  /** Rectificación supervisada de un campo oficial (servidor ≥ 0019), con motivo. */
+  const rectificar = async (campo: CampoRadar, decision: DecisionDigitalRegistro | null, motivo: string): Promise<boolean> => {
+    if (!actual || !capacidad.rectificar || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current) return false;
+    const f = oficiales.get(actual.n.id)?.fila;
+    if (!f) return false;
+    guardadoEnCurso.current = true; setGuardandoDigital(true);
+    try {
+      const cambio = await rectificarDigitalReal(actual.n.id, fuente.versionReal, identidadDigital(f), campo, decision, motivo);
+      fuente.aplicarRevisionDigitalReal(cambio);
+      // El borrador local de ese campo ya no aplica: manda lo oficial.
+      actualizar(actual.n.id, (t) => { const decisiones = { ...t.decisiones }; delete decisiones[campo]; return { ...t, decisiones, estado: 'pendiente' }; });
+      setMensaje(`${CAMPOS_RADAR.find((c) => c.clave === campo)?.etiqueta}: rectificación guardada con su motivo; el valor anterior queda en el historial.`);
+      return true;
+    } catch (e) { setMensaje(e instanceof Error ? e.message : 'No se pudo rectificar.'); return false; }
     finally { guardadoEnCurso.current = false; setGuardandoDigital(false); }
   };
   // Resultados vigentes sin Overture se COMPLETAN (sin repetir OSM ni webs ya analizadas).
   const faltaOverture = (n: NegocioPiloto) => conOverture && !!resultados[n.id] && resultadoVigente(resultados[n.id], n) && !resultados[n.id].overture;
-  const porInvestigar = negocios.filter((n) => modo === 'campana'
-    ? conOverture && resultadoDe(n)?.overture !== `Overture ${RELEASE_OVERTURE}`
-    : !resultadoVigente(resultados[n.id], n) || faltaOverture(n));
+  // Barrido local (Overture) de toda la selección: sin red externa, se puede repetir sin coste.
+  const porInvestigar = conOverture ? negocios.filter((n) => resultadoDe(n)?.overture !== `Overture ${RELEASE_OVERTURE}`) : [];
+  // A fondo (OSM + webs): solo lo no vigente y no revisado, en el orden de la bandeja y por lotes pequeños.
+  const aFondo = visibles.filter((f) => f.bandeja !== 'revisado' && (!resultadoVigente(f.r, f.n) || faltaOverture(f.n)))
+    .slice(0, LOTE_A_FONDO).map((f) => f.n);
   const sinFuentesExternas = 'Fuentes externas no consultadas — barrido local de Overture';
   // El barrido municipal no envía búsquedas masivas a Nominatim ni a webs.
   // Se conserva cualquier resultado previo del mismo negocio; cada lote persiste inmediatamente.
@@ -254,11 +292,14 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
 
   const actualizar = useCallback((id: string, cambio: (t: TrabajoRadar) => TrabajoRadar) => {
     setTrabajos((prev) => {
-      const siguiente = { ...prev, [id]: { ...cambio(prev[id] ?? trabajoVacio()), actualizado: new Date().toISOString() } };
+      // Un borrador de otra identidad (ocupante anterior) nunca se usa como base del nuevo.
+      const huella = huellas.get(id);
+      const base = prev[id] && (!prev[id].huella || !huella || prev[id].huella === huella) ? prev[id] : trabajoVacio();
+      const siguiente = { ...prev, [id]: { ...cambio(base), actualizado: new Date().toISOString(), ...(huella ? { huella } : {}) } };
       if (campana) setErrorGuardado(!guardarTrabajos(campana.id, siguiente));
       return siguiente;
     });
-  }, [campana]);
+  }, [campana, huellas]);
 
   /** `webs`: web conocida por negocio (p. ej. recién pegada) para analizarla aunque el estado aún no la refleje. */
   const investigar = async (lista: NegocioPiloto[], webs: Record<string, string> = {}) => {
@@ -334,7 +375,8 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
             try { for (const m of await servicios.marcas(ids)) marcas.set(m.id, m); }
             catch (e) { fallidas.push(`Wikidata — ${causaFallo(e)}`); avisar(`Wikidata: ${causaFallo(e)}`); }
           }
-          const web = webs[n.id] ?? trabajos[n.id]?.decisiones.web?.url ?? trabajos[n.id]?.manuales.web;
+          const borrador = trabajoDe(trabajos, n);
+          const web = webs[n.id] ?? borrador?.decisiones.web?.url ?? borrador?.manuales.web;
           const r = sanearResultado(await investigarNegocio(n, municipio, lugares, marcas, servicios, web, fallidas,
             soloOverture ? resultados[n.id]?.analizadas ?? [] : [], aporte));
           if (r) setResultados((prev) => {
@@ -413,11 +455,12 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   };
 
   /**
-   * Enter: confirma SOLO lo «probablemente relacionado». Si quedan coincidencias por comprobar,
-   * se queda en el negocio (nunca se dan por revisadas sin decidir); si no, lo marca revisado y avanza.
+   * Enter: confirma SOLO lo «probablemente relacionado». Si quedan coincidencias por comprobar, se queda
+   * en el negocio (nunca se dan por revisadas sin decidir). Si no, con el servidor real GUARDA en el censo
+   * lo decidido y, solo si el servidor lo confirma, marca revisado y avanza: un paso por establecimiento.
    */
-  const confirmarYAvanzar = () => {
-    if (!actual || guardandoDigital) return;
+  const confirmarYAvanzar = async () => {
+    if (!actual || guardandoDigital || guardadoEnCurso.current) return;
     const { n, t, r } = actual;
     const decisiones = confirmarRelacionadas(r, t, new Date().toISOString());
     const categoria = !t.categoria && r?.categoria?.id && r.categoria.nivel !== 'dudosa'
@@ -432,9 +475,16 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
       setMensaje(`Quedan ${porComprobar} coincidencias por comprobar: pulsa su número para aceptarlas o «No es» para descartarlas.`);
       return;
     }
+    const aGuardar = permisoDigital && fuente?.aplicarRevisionDigitalReal ? pendientesDe(decisiones, oficialesActual) : {};
+    if (Object.keys(aGuardar).length) {
+      // Primero el borrador (nada se pierde si el servidor falla); después el censo.
+      actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
+      if (!await guardarOficial(aGuardar)) return;
+    }
     actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'revisado' }));
-    setDeshacer({ id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
-    setMensaje('');
+    // Lo ya guardado en el censo no se puede deshacer localmente (se rectifica).
+    setDeshacer(Object.keys(aGuardar).length ? null : { id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
+    if (!Object.keys(aGuardar).length) setMensaje('');
     const sig = siguientePendiente(n.id);
     if (sig) setSeleccionId(sig);
   };
@@ -467,7 +517,8 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   const confirmarBusquedaMaps = () => {
     if (!actual || oficialesActual.googleBusiness || actual.t.decisiones.googleBusiness || guardandoDigital || guardadoEnCurso.current) return;
     const url = enlacesBusquedaRadar(actual.n).google;
-    const decision = decisionesDigitalValidas({ googleBusiness: { valor: 'si', url } });
+    // Con la 0019 se marca como búsqueda (distinta de un enlace directo a la ficha).
+    const decision = decisionesDigitalValidas({ googleBusiness: { valor: 'si', url, ...(capacidad.busquedaMaps || !fuente?.aplicarRevisionDigitalReal ? { tipo: 'busqueda' } : {}) } });
     if (!decision.googleBusiness) { setMensaje('El enlace de búsqueda no es válido. Pega el enlace de la ficha.'); return; }
     if (fuente?.aplicarRevisionDigitalReal) {
       if (!permisoDigital || !fuente.versionReal) { setMensaje('El servidor no autoriza el guardado. Vuelve a iniciar sesión o recarga.'); return; }
@@ -476,10 +527,15 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     } else {
       if (url.length > 500) { setMensaje('El enlace de búsqueda es demasiado largo para el borrador. Pega el enlace de la ficha.'); return; }
       actualizar(actual.n.id, t => ({ ...t, estado: 'pendiente', decisiones: { ...t.decisiones,
-        googleBusiness: { valor: 'si', url, fecha: new Date().toISOString() } } }));
+        googleBusiness: { valor: 'si', url, tipo: 'busqueda', fecha: new Date().toISOString() } } }));
       setMensaje('Búsqueda en Maps confirmada en borrador; no guardada en el censo oficial.');
     }
   };
+  /** Presencia comprobada a mano sin copiar el enlace (p. ej. el Excel dice Sí y se ha visto la cuenta). */
+  const puedeSinEnlace = !fuente?.aplicarRevisionDigitalReal || capacidad.sinEnlace;
+  const decidirSiSinEnlace = (campo: CampoRadar) => actual && puedeSinEnlace && !oficialesActual[campo] && !guardandoDigital && actualizar(actual.n.id, (t) => ({
+    ...t, estado: 'pendiente', decisiones: { ...t.decisiones, [campo]: { valor: 'si', fecha: new Date().toISOString() } },
+  }));
   const decidirNo = (campo: CampoRadar) => actual && !oficialesActual[campo] && !guardandoDigital && actualizar(actual.n.id, (t) => ({
     ...t, estado: 'pendiente', decisiones: { ...t.decisiones, [campo]: { valor: 'no', fecha: new Date().toISOString() } },
   }));
@@ -534,8 +590,9 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
       const k = ev.key.toLowerCase();
       if (ev.key === 'Enter') {
         if (ev.isComposing || (ev.target instanceof HTMLElement && ev.target.closest('button,a,summary'))) return;
-        ev.preventDefault(); confirmarYAvanzar();
-      } else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); resolverCampo(CAMPOS_RADAR[Number(ev.key) - 1].clave); }
+        ev.preventDefault(); void confirmarYAvanzar();
+      } else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); decidirSiSinEnlace(CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave); }
+      else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); resolverCampo(CAMPOS_RADAR[Number(ev.key) - 1].clave); }
       else if (ev.key === 'ArrowDown' || k === 'j') { ev.preventDefault(); mover(1); }
       else if (ev.key === 'ArrowUp' || k === 'k') { ev.preventDefault(); mover(-1); }
       else if (k === 'z' && deshacer) { ev.preventDefault(); deshacerUltimo(); }
@@ -557,7 +614,11 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   if (!campana || campana.anio !== 2026 || !fuente?.soloLectura)
     return <main className="pagina"><p>El Radar Digital solo está disponible en la Oficina real de 2026.</p></main>;
 
-  const exportarCSV = () => descargar('ulit-radar-digital.csv', csvRadar(negocios, trabajos), 'text/csv;charset=utf-8');
+  const exportarCSV = () => {
+    const oficialesCsv: OficialesRadar = Object.fromEntries(filas.filter((f) => f.oficial)
+      .map((f) => [f.n.id, decisionesDigitalValidas(f.oficial!.decisiones)]));
+    descargar('ulit-radar-digital.csv', csvRadar(negocios, trabajos, oficialesCsv), 'text/csv;charset=utf-8');
+  };
   const exportarCopia = () => descargar('ulit-radar-digital-copia.json', JSON.stringify({
     formato: 'ulit-radar-trabajo-v2', campanaId: campana.id, exportado: new Date().toISOString(), medicion: medida, trabajos, resultados,
   }, null, 2), 'application/json;charset=utf-8');
@@ -599,8 +660,14 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
   const porComprobar = vistas.filter((v) => v.estado === 'encontrado').length;
   const busqueda = actual ? enlacesBusquedaRadar(actual.n) : null;
   const revisados = cuenta('revisado');
-  // Medida del piloto: cuántos campos llegan con propuesta automática y cuántos ya están decididos.
+  // Medida de acierto de las propuestas (se exporta con la copia; no se muestra para no recargar la pantalla).
   const medida = medirPiloto(filas);
+  // Estado oficial: lo que está en el censo, distinto del borrador local.
+  const completos = filas.filter((f) => digitalRegistroCompleta(f.oficial)).length;
+  const parciales = filas.filter((f) => f.oficial && !digitalRegistroCompleta(f.oficial) && Object.keys(f.oficial.decisiones).length).length;
+  const servidorReal = !!fuente?.aplicarRevisionDigitalReal;
+  const guardaAlAvanzar = !!actual && permisoDigital && servidorReal
+    && Object.keys(pendientesDe(confirmarRelacionadas(actual.r, actual.t, ''), oficialesActual)).length > 0;
   const conOvertureDatos = filas.filter((f) => !!f.r?.overture).length;
   const categoriasOverture = filas.filter((f) => !!f.r?.categoria?.id).length;
   const conWeb = filas.filter((f) => f.r?.evidencias.some((e) => e.campo === 'web')).length;
@@ -612,40 +679,32 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     <header className="radar-cab">
       <Link className="btn s fantasma" to="/oficina"><ArrowLeft size={15}/> Oficina</Link>
       <div className="radar-titulo">
-        <h1><ScanSearch size={24} aria-hidden="true"/> Radar Digital <small>{modo === 'campana' ? 'Campaña 2026' : modo === 'piloto' ? 'IT1 · piloto' : 'Muestra del censo real de 2026'} · {negocios.length} negocios</small></h1>
-        <p className="radar-nota"><ShieldCheck size={14} aria-hidden="true"/>Las propuestas son borradores. Solo «Guardar en censo» incorpora decisiones explícitas al servidor; el Excel original no se modifica.</p>
+        <h1><ScanSearch size={22} aria-hidden="true"/> Radar Digital <small>Campaña {campana.anio} · {negocios.length} negocios</small></h1>
       </div>
-      <div className="radar-modos" role="group" aria-label="Alcance de la investigación">
-        <button type="button" className={`btn s${modo === 'campana' ? ' primario' : ''}`}
-          aria-pressed={modo === 'campana'} disabled={!!progreso}
-          onClick={() => { setModo('campana'); setItinerario(''); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
-          Toda la campaña</button>
-        <button type="button" className={`btn s${modo === 'piloto' ? ' primario' : ''}`}
-          aria-pressed={modo === 'piloto'} disabled={!!progreso}
-          onClick={() => { setModo('piloto'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
-          Piloto 10</button>
-        <button type="button" className={`btn s${modo === 'muestra' ? ' primario' : ''}`}
-          aria-pressed={modo === 'muestra'} disabled={!!progreso}
-          onClick={() => { setModo('muestra'); setSeleccionId(null); setFiltro('todos'); setMensaje(''); }}>
-          Muestra real 50</button>
-      </div>
-      {modo === 'campana' && <label className="radar-selector-it">
+      <label className="radar-selector-it">
         Itinerario <select aria-label="Filtrar por itinerario" value={itinerario} disabled={!!progreso}
           onChange={(e) => { setItinerario(e.target.value); setSeleccionId(null); setFiltro('todos'); }}>
           <option value="">Todos los itinerarios</option>
           {itinerarios.map((it) => <option key={it} value={it}>{it}</option>)}
         </select>
-      </label>}
+      </label>
       <div className="radar-acciones-cab">
-        <button type="button" className="btn primario" disabled={!!progreso || !porInvestigar.length}
-          onClick={() => modo === 'campana' ? void barrerOverture(porInvestigar) : void investigar(porInvestigar)}>
-          {progreso ? <LoaderCircle size={16} className="radar-giro"/> : <ScanSearch size={16}/>}
-          {progreso ? `Investigando ${progreso.hechos}/${progreso.total}…`
-            : porInvestigar.length ? (modo === 'campana' ? `Investigar ${porInvestigar.length} con Overture` : `Investigar ${porInvestigar.length} automáticamente`) : (modo === 'campana' ? 'Barrido local completado' : 'Todo investigado')}
+        {conOverture && <button type="button" className="btn primario" disabled={!!progreso || !porInvestigar.length}
+          title="Cruce local con la instantánea de Overture Maps: sin consultas externas"
+          onClick={() => void barrerOverture(porInvestigar)}>
+          {progreso && ejecutandoBarrido.current ? <LoaderCircle size={16} className="radar-giro"/> : <ScanSearch size={16}/>}
+          {progreso && ejecutandoBarrido.current ? `Investigando ${progreso.hechos}/${progreso.total}…`
+            : porInvestigar.length ? `Investigar ${porInvestigar.length} con Overture` : 'Barrido local completado'}
+        </button>}
+        <button type="button" className={`btn${conOverture ? ' s' : ' primario'}`} disabled={!!progreso || !aFondo.length}
+          title={`OpenStreetMap (1 consulta/s), Wikidata y webs de los ${LOTE_A_FONDO} primeros pendientes de la lista visible`}
+          onClick={() => void investigar(aFondo)}>
+          {progreso && !ejecutandoBarrido.current ? <><LoaderCircle size={14} className="radar-giro"/> {`Investigando ${progreso.hechos}/${progreso.total}…`}</>
+            : <><Search size={14}/> {aFondo.length ? `A fondo: ${aFondo.length} siguientes` : 'Nada pendiente a fondo'}</>}
         </button>
-        {progreso && ejecutandoBarrido.current && <button type="button" className="btn s" onClick={() => { pararBarrido.current = true; }}>Pausar barrido</button>}
-        <button type="button" className="btn s" onClick={exportarCSV}><Download size={14}/> CSV</button>
-        <button type="button" className="btn s" onClick={exportarCopia} title="Copia para continuar en otro navegador"><Download size={14}/> Guardar copia</button>
+        {progreso && ejecutandoBarrido.current && <button type="button" className="btn s" onClick={() => { pararBarrido.current = true; }}>Pausar</button>}
+        <button type="button" className="btn s" onClick={exportarCSV} title="CSV con lo guardado en el censo y el borrador"><Download size={14}/> CSV</button>
+        <button type="button" className="btn s" onClick={exportarCopia} title="Copia del borrador para continuar en otro navegador"><Download size={14}/> Copia</button>
         <button type="button" className="btn s" onClick={() => importar.current?.click()}><Upload size={14}/> Importar</button>
         <input ref={importar} type="file" accept="application/json,.json" hidden aria-label="Importar copia del Radar"
           onChange={(e) => { void importarCopia(e.target.files?.[0]); e.target.value = ''; }}/>
@@ -655,25 +714,29 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
     {progreso && <div className="radar-barra" role="progressbar" aria-label="Investigación automática"
       aria-valuemin={0} aria-valuemax={progreso.total} aria-valuenow={progreso.hechos}>
       <span style={{ width: `${(progreso.hechos / Math.max(1, progreso.total)) * 100}%` }}/></div>}
-    {modo === 'campana' && <p className="radar-nota">Barrido local por bloques de 25, con guardado de avances. Incluye todos los registros ocupados identificados, sin deduplicar locales. No consulta masivamente Nominatim ni webs. Completa otras fuentes desde cada ficha; <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">política de Nominatim</a>.</p>}
-    {modo === 'muestra' && <p className="radar-nota" role="note">Muestra diversa y reproducible de establecimientos ocupados de la campaña 2026, repartida entre itinerarios y actividades, excluyendo los diez iniciales del IT1. No es una muestra estadística. La información se obtiene del censo cargado en esta sesión; las decisiones previas se conservan.</p>}
-    <p className="radar-fuentes">
-      Fuentes automáticas: {conOverture && <>Overture Maps (versión 2026-11-18.0; <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a>, CDLA-Permissive-2.0 / ODbL según la fuente), </>}OpenStreetMap (Nominatim; datos <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL), Wikidata (marcas)
-      {' '}y las webs encontradas. Sin APIs de pago; resultados guardados 30 días.
-      {!progreso && Object.keys(resultados).length > 0 && <button type="button" className="btn-enlace" onClick={() => modo === 'campana' ? void barrerOverture(negocios) : void investigar(negocios)}>
-        <RefreshCw size={12} aria-hidden="true"/> Reinvestigar todo</button>}
-    </p>
     {avisos.length > 0 && <details className="radar-avisos"><summary>{avisos.length} avisos de la última investigación</summary>
       <ul>{avisos.map((a) => <li key={a}>{a}</li>)}</ul></details>}
 
-    {modo !== 'piloto' && <p className="radar-fuentes" role="status" aria-label={modo === 'campana' ? 'Cobertura de la campaña' : 'Cobertura de la muestra'}>
-      De {negocios.length} establecimientos: {conOvertureDatos} consultados en Overture · {categoriasOverture} con categoría propuesta ·
-      {' '}{conWeb} con web propuesta · {conRedes} con alguna red social propuesta. Son candidatos pendientes de comprobación, no datos confirmados.
-    </p>}
-    <p className="radar-fuentes" role="status" aria-label="Revisión digital oficial">
-      {filas.filter(f => digitalRegistroCompleta(f.oficial)).length} de {negocios.length} filas con los 6 campos digitales guardados en el censo ·
-      {' '}{permisoDigital ? 'Guardado oficial habilitado' : 'Guardado oficial no habilitado; tus decisiones siguen en el borrador local'}.
-    </p>
+    <div className="radar-oficial" role="status" aria-label="Revisión digital oficial">
+      <span className="radar-oficial-barra" aria-hidden="true">
+        <i className="o-completo" style={{ width: `${completos / Math.max(1, negocios.length) * 100}%` }}/>
+        <i className="o-parcial" style={{ width: `${parciales / Math.max(1, negocios.length) * 100}%` }}/>
+      </span>
+      <span><b>{completos}</b> de {negocios.length} con los 6 campos guardados en el censo · <b>{parciales}</b> parciales
+        {' '}· <b>{negocios.length - completos - parciales}</b> sin guardar · {servidorReal ? (permisoDigital
+          ? `guardado oficial habilitado${capacidad.sinEnlace ? '' : ' (sin «Sí sin enlace» ni rectificación hasta aplicar la 0019)'}`
+          : 'guardado oficial no habilitado; tus decisiones siguen en el borrador local') : 'modo borrador'}.</span>
+    </div>
+    <details className="radar-fuentes">
+      <summary role="status" aria-label="Cobertura de la campaña">Propuestas automáticas: {conOvertureDatos} consultados en Overture · {categoriasOverture} con categoría ·
+        {' '}{conWeb} con web · {conRedes} con alguna red social. Son candidatos por comprobar, no datos confirmados.</summary>
+      Fuentes: {conOverture && <>Overture Maps ({RELEASE_OVERTURE}; <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a>, CDLA-Permissive-2.0 / ODbL según la fuente), </>}OpenStreetMap
+      (Nominatim, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© colaboradores de OpenStreetMap</a>, ODbL;
+      {' '}<a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">máx. 1 consulta/s</a>), Wikidata (marcas) y las webs encontradas.
+      Sin APIs de pago ni de Google. Resultados guardados 30 días en este navegador. Precisión de las propuestas revisadas: {medida.correctas} correctas · {medida.incorrectas} incorrectas.
+      {!progreso && conOverture && Object.keys(resultados).length > 0 && <button type="button" className="btn-enlace" onClick={() => void barrerOverture(negocios)}>
+        <RefreshCw size={12} aria-hidden="true"/> Repetir barrido local</button>}
+    </details>
     <div className="radar-bandeja" role="group" aria-label="Bandejas de trabajo">
       {FILTROS.map((f) => {
         const n = f === 'todos' ? filas.length : cuenta(f);
@@ -681,25 +744,25 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
           className={`radar-filtro f-${f}${filtro === f ? ' activo' : ''}`} onClick={() => setFiltro(f)}>
           <b>{n}</b> {f === 'todos' ? 'Todos' : TEXTO_BANDEJA[f]}</button>;
       })}
-      <span className="radar-avance" role="status" aria-label={modo === 'campana' ? 'Progreso de la campaña' : modo === 'piloto' ? 'Progreso del piloto' : 'Progreso de la muestra'}>{revisados} de {negocios.length} revisados ·
-        {' '}{medida.conPropuesta} de {medida.campos} campos con propuesta automática ({medida.relacionadas} relacionadas) ·
-        {' '}correctas {medida.correctas} · incorrectas {medida.incorrectas} · sin revisar {medida.sinRevisar}
-        {medida.negociosIncompletos ? ` · ${medida.negociosIncompletos} incompletos` : ''}</span>
+      <span className="radar-avance" role="status" aria-label="Progreso de la campaña">{revisados} de {negocios.length} revisados</span>
     </div>
 
     <div className="radar-disposicion">
-      <nav className="radar-lista" aria-label={modo === 'campana' ? 'Negocios de la campaña' : modo === 'piloto' ? 'Negocios del piloto' : 'Negocios de la muestra'}>
-        {visibles.map((f) => <button type="button" key={f.n.id} data-id={f.n.id} {...SIN_FOCO}
+      <nav className="radar-lista" aria-label="Negocios de la campaña">
+        {visibles.map((f) => {
+          const guardados = f.oficial ? Object.keys(decisionesDigitalValidas(f.oficial.decisiones)).length : 0;
+          return <button type="button" key={f.n.id} data-id={f.n.id} {...SIN_FOCO}
           className={`radar-fila b-${f.bandeja}${actual?.n.id === f.n.id ? ' activo' : ''}`}
           aria-current={actual?.n.id === f.n.id ? 'true' : undefined} onClick={() => elegir(f.n.id)}>
           <span className="radar-fila-nombre">{f.n.nombre}<small>{f.n.direccion}, {f.n.numero}</small></span>
+          {guardados > 0 && <span className={`radar-guardados${guardados === 6 ? ' completo' : ''}`} title={`${guardados} de 6 campos guardados en el censo`}>{guardados}/6</span>}
           <span className="radar-puntos" aria-label={TEXTO_BANDEJA[f.bandeja]}>
             {CAMPOS_RADAR.map((c) => {
               const e = vistaCampo(c.clave, f.r?.evidencias ?? [], f.t).estado;
               return <i key={c.clave} className={`p-${e}`} title={`${c.etiqueta}: ${TEXTO_ESTADO[e]}`}/>;
             })}
           </span>
-        </button>)}
+        </button>;})}
         {!visibles.length && <p className="radar-vacio">No hay negocios en esta bandeja.</p>}
       </nav>
 
@@ -715,16 +778,17 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
             <button type="button" {...SIN_FOCO} className="btn s icono" aria-label="Negocio siguiente" onClick={() => mover(1)}><ChevronRight size={16}/></button>
           </div>
         </div>
-        {modo === 'campana' && <div className="radar-acciones-fuente">
-          <button type="button" className="btn s" disabled={!!progreso} onClick={() => void investigar([actual.n])}>
-            <ScanSearch size={14}/> Completar otras fuentes de este negocio</button>
-        </div>}
-        {!actual.r && <p className="radar-sin-investigar">Aún sin investigar. Pulsa «Investigar» arriba, o busca a mano con los enlaces de cada fila y pega aquí lo que encuentres.</p>}
-        {actual.r?.incompleto?.length ? <div className="radar-sin-investigar" role="status" aria-label="Estado de las fuentes">
-          <b>Investigación incompleta.</b> No se pudo consultar: {actual.r.incompleto.join(' · ')}. Último intento: {horaCorta(Date.parse(actual.r.fecha))}.
+        {(!actual.r || actual.r.incompleto?.includes(sinFuentesExternas) || faltaOverture(actual.n)) && !progreso &&
+          <div className="radar-acciones-fuente">
+            <button type="button" className="btn s" onClick={() => void investigar([actual.n])}>
+              <ScanSearch size={14}/> {actual.r ? 'Completar otras fuentes de este negocio' : 'Investigar este negocio'}</button>
+          </div>}
+        {!actual.r && <p className="radar-sin-investigar">Sin investigar: busca a mano con los enlaces de cada campo y pega lo que encuentres.</p>}
+        {actual.r?.incompleto?.some((x) => x !== sinFuentesExternas) ? <div className="radar-sin-investigar" role="status" aria-label="Estado de las fuentes">
+          <b>Investigación incompleta.</b> No se pudo consultar: {actual.r.incompleto!.filter((x) => x !== sinFuentesExternas).join(' · ')}. Último intento: {horaCorta(Date.parse(actual.r.fecha))}.
           {' '}Puedes revisar y decidir igualmente; «sin evidencia» no significa «no tiene».
           <span className="radar-acciones-fuente">
-            {actual.r.incompleto.some(esFalloOSM) ? <>
+            {actual.r.incompleto!.some(esFalloOSM) ? <>
               <button type="button" {...SIN_FOCO} className="btn s" disabled={!!progreso || Date.now() < pausaOSMHasta()}
                 onClick={() => void reintentarOSM(actual.n, actual.r!)}><RefreshCw size={13} aria-hidden="true"/>
                 {Date.now() < pausaOSMHasta() ? `Reintentar OpenStreetMap (desde las ${horaCorta(pausaOSMHasta())})` : 'Reintentar OpenStreetMap'}</button>
@@ -766,9 +830,9 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
               <span role="cell" className="radar-propuesta">
                 <span className={`radar-estado s-${v.estado}`}>{v.estado === 'confirmado'
                   ? (oficialesActual[v.campo] ? (v.decision!.valor === 'si' ? 'Guardado en censo: Sí' : 'Guardado en censo: No') : (v.decision!.valor === 'si' ? 'Confirmado por ti: Sí' : 'Confirmado por ti: No tiene')) : TEXTO_ESTADO[v.estado]}</span>
-                {v.decision?.url && <Enlace url={v.decision.url}>{v.campo === 'googleBusiness' &&
-                  v.decision.url.startsWith('https://www.google.com/maps/search/?api=1&query=') &&
-                  !new URL(v.decision.url).searchParams.has('query_place_id') ? 'Búsqueda en Maps confirmada' : corta(v.decision.url)}</Enlace>}
+                {v.decision?.url && <Enlace url={v.decision.url}>{v.campo === 'googleBusiness' && esBusquedaMaps(v.decision)
+                  ? 'Búsqueda en Maps confirmada' : corta(v.decision.url)}</Enlace>}
+                {v.decision?.valor === 'si' && !v.decision.url && <span className="radar-chip">Sin enlace</span>}
                 {v.decision?.manual && <span className="radar-chip">Pegado por ti</span>}
                 {!v.decision && v.propuesta && <Evidencia e={v.propuesta}/>}
                 {!v.decision && v.alternativas.slice(0, 2).map((a) => <span key={a.url} className="radar-alternativa">
@@ -783,7 +847,12 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
                 {discrepa && <span className="radar-discrepa">Discrepa del Excel</span>}
               </span>
               <span role="cell" className="radar-decision">
-                {oficialesActual[v.campo] ? <span className="radar-chip"><ShieldCheck size={13}/> Guardado</span> : v.decision ? <button type="button" {...SIN_FOCO} className="btn s" onClick={() => anular(v.campo)}><Undo2 size={14}/> Deshacer</button> : <>
+                {oficialesActual[v.campo] ? <>
+                  <span className="radar-chip"><ShieldCheck size={13}/> Guardado</span>
+                  {capacidad.rectificar && <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital}
+                    aria-label={`${meta.etiqueta}: rectificar la decisión oficial`}
+                    onClick={() => setRectificando(rectificando === v.campo ? null : v.campo)}><PenLine size={14}/> Rectificar</button>}
+                </> : v.decision ? <button type="button" {...SIN_FOCO} className="btn s" onClick={() => anular(v.campo)}><Undo2 size={14}/> Deshacer</button> : <>
                   {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s ok" onClick={() => aceptar(v.propuesta!)}
                     aria-label={`${meta.etiqueta}: confirmar propuesta`}><CheckCircle2 size={14}/> Sí</button>}
                   {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s" onClick={() => descartar(v.propuesta!)}
@@ -792,6 +861,9 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
                     disabled={guardandoDigital || (!!fuente?.aplicarRevisionDigitalReal && !permisoDigital)}
                     title="He comprobado en Maps que la búsqueda corresponde a este negocio. Se conserva el enlace de búsqueda, no el identificador de ficha."
                     onClick={confirmarBusquedaMaps}><CheckCircle2 size={14}/>{fuente?.aplicarRevisionDigitalReal ? 'Es correcto y guardar' : 'Es correcto'}</button>}
+                  {!v.propuesta && v.campo !== 'googleBusiness' && puedeSinEnlace && <button type="button" {...SIN_FOCO} className="btn s ok"
+                    title="Lo he comprobado aunque no copie el enlace (Mayús + número)" aria-label={`${meta.etiqueta}: tiene, sin copiar el enlace`}
+                    onClick={() => decidirSiSinEnlace(v.campo)}><CheckCircle2 size={14}/> Sí, sin enlace</button>}
                   <button type="button" {...SIN_FOCO} className="btn s" onClick={() => decidirNo(v.campo)}
                     aria-label={`${meta.etiqueta}: comprobado que no tiene`}><Ban size={14}/> No tiene</button>
                 </>}
@@ -799,6 +871,21 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
             </div>;
           })}
         </div>
+        {rectificando && oficialesActual[rectificando] && <FormRectificar key={actual.n.id + rectificando} campo={rectificando}
+          etiqueta={CAMPOS_RADAR.find((c) => c.clave === rectificando)!.etiqueta}
+          actual={oficialesActual[rectificando]!} enlace={actual.t.manuales[rectificando]} ocupado={guardandoDigital}
+          cancelar={() => setRectificando(null)}
+          enviar={async (d, motivo) => { if (await rectificar(rectificando, d, motivo)) setRectificando(null); }}/>}
+        {actual.oficial && (actual.oficial.rectificaciones?.length || actual.oficial.anteriores?.length) ? <details className="radar-historial">
+          <summary><History size={13} aria-hidden="true"/> Historial oficial: {actual.oficial.rectificaciones?.length ?? 0} rectificaciones
+            {actual.oficial.anteriores?.length ? ` · ${actual.oficial.anteriores.length} revisiones de ocupantes anteriores (no se reutilizan)` : ''}</summary>
+          <ul>
+            {(actual.oficial.rectificaciones ?? []).map((x, k) => <li key={'r' + k}>{new Date(x.fecha).toLocaleString('es-ES')} ·
+              {' '}{CAMPOS_RADAR.find((c) => c.clave === x.campo)?.etiqueta}: {resumenDecision(x.anterior)} → {x.nueva ? resumenDecision(x.nueva) : 'retirada (pendiente)'} · «{x.motivo}»</li>)}
+            {(actual.oficial.anteriores ?? []).map((x, k) => <li key={'a' + k}>Ocupante anterior: {x.identidad?.nombre} ({x.identidad?.direccion}, {x.identidad?.numero}) ·
+              {' '}{Object.keys(x.decisiones ?? {}).length} campos · {x.fecha ? new Date(x.fecha).toLocaleDateString('es-ES') : ''}</li>)}
+          </ul>
+        </details> : null}
 
         <label className="radar-pegar">
           <ClipboardPaste size={16} aria-hidden="true"/>
@@ -810,20 +897,22 @@ export default function RadarDigitalIT1({ modoInicial = 'campana' }: { modoInici
         </label>
 
         {fuente?.aplicarRevisionDigitalReal && <div className="radar-categoria" role="group" aria-label="Guardar revisión digital oficial">
-          <span>{Object.keys(oficialesActual).length}/6 guardados · {Object.keys(pendientesGuardar).length} decisiones nuevas listas para guardar. Las no comprobadas quedan pendientes.</span>
-          <button type="button" className="btn primario" disabled={!permisoDigital || guardandoDigital || !Object.keys(pendientesGuardar).length}
+          <span>{Object.keys(oficialesActual).length}/6 guardados · {Object.keys(pendientesGuardar).length} decisiones nuevas listas para guardar. Las no comprobadas quedan pendientes.
+            {retenidasV1 > 0 && ` ${retenidasV1} «sí sin enlace» se quedan en el borrador hasta aplicar la migración 0019.`}</span>
+          <button type="button" className="btn s" disabled={!permisoDigital || guardandoDigital || !Object.keys(pendientesGuardar).length}
             onClick={() => void guardarOficial()}><ShieldCheck size={15}/>{guardandoDigital ? 'Guardando…' : 'Guardar en censo'}</button>
           {!permisoDigital && <small>El servidor todavía no autoriza esta escritura.</small>}
         </div>}
         <div className="radar-pie">
-          <button type="button" {...SIN_FOCO} className="btn primario" onClick={confirmarYAvanzar}>
+          <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar()}>
             <CheckCircle2 size={16}/>{porComprobar
               ? (relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas · quedan ${porComprobar} por comprobar` : `Quedan ${porComprobar} por comprobar`)
+              : guardaAlAvanzar ? (relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir}, guardar en censo y siguiente` : 'Guardar en censo y siguiente')
               : relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas y siguiente` : 'Marcar revisado y siguiente'} <kbd>Enter</kbd>
           </button>
           {actual.t.estado === 'revisado' && <button type="button" className="btn s" onClick={() => actualizar(actual.n.id, (t) => ({ ...t, estado: 'pendiente' }))}>Reabrir</button>}
           {deshacer && <button type="button" className="btn s" onClick={deshacerUltimo}><Undo2 size={14}/> Deshacer <kbd>Z</kbd></button>}
-          <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · <kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>
+          <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · {puedeSinEnlace && <><kbd>Mayús</kbd>+<kbd>1</kbd>–<kbd>6</kbd> sí sin enlace · </>}<kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>
         </div>
         <p className="radar-mensaje" role="status" aria-live="polite">{deshacer?.texto ?? ''} {mensaje}</p>
         {actual.r?.avisos.length ? <p className="radar-falta">Avisos: {actual.r.avisos.join(' · ')}</p> : null}
@@ -872,4 +961,37 @@ function Categoria({ c, d, decidir }: {
       </>}
     </span>
   </div>;
+}
+
+const resumenDecision = (d: DecisionDigitalRegistro) => d.valor === 'no' ? 'No tiene'
+  : !d.url ? 'Sí (sin enlace)' : esBusquedaMaps(d) ? 'Sí (búsqueda en Maps)' : `Sí (${corta(d.url)})`;
+
+/** Rectificación supervisada: nuevo valor (o retirada) y motivo obligatorio. El valor anterior queda en el historial. */
+function FormRectificar({ campo, etiqueta, actual, enlace, ocupado, cancelar, enviar }: {
+  campo: CampoRadar; etiqueta: string; actual: DecisionDigitalRegistro; enlace?: string; ocupado: boolean;
+  cancelar: () => void; enviar: (d: DecisionDigitalRegistro | null, motivo: string) => void;
+}) {
+  type Opcion = { id: string; texto: string; d: DecisionDigitalRegistro | null };
+  const base: Opcion[] = [
+    { id: 'no', texto: 'No tiene', d: { valor: 'no' } },
+    { id: 'si', texto: 'Sí, sin enlace', d: { valor: 'si' } },
+    ...(enlace ? [{ id: 'enlace', texto: `Sí, con el enlace pegado (${corta(enlace)})`, d: { valor: 'si', url: enlace } } as Opcion] : []),
+    { id: 'retirar', texto: 'Retirar: vuelve a pendiente', d: null },
+  ];
+  const opciones = base.filter((o) => !o.d || o.d.valor !== actual.valor || o.d.url !== actual.url);
+  const [opcion, setOpcion] = useState(opciones[0]?.id ?? 'retirar');
+  const [motivo, setMotivo] = useState('');
+  const elegida = opciones.find((o) => o.id === opcion);
+  const valido = !!elegida && motivo.trim().length >= 5 && motivo.trim().length <= 500;
+  return <form className="radar-rectificar" aria-label={`Rectificar ${etiqueta}`}
+    onSubmit={(e) => { e.preventDefault(); if (valido && !ocupado) enviar(elegida!.d, motivo); }}>
+    <span><b>Rectificar {etiqueta}</b> · ahora: {resumenDecision(actual)}</span>
+    <label>Nuevo valor <select value={opcion} onChange={(e) => setOpcion(e.target.value)} data-campo={campo}>
+      {opciones.map((o) => <option key={o.id} value={o.id}>{o.texto}</option>)}
+    </select></label>
+    <label className="radar-rectificar-motivo">Motivo <input value={motivo} maxLength={500} required minLength={5}
+      placeholder="Por qué se corrige (queda en el historial)" onChange={(e) => setMotivo(e.target.value)}/></label>
+    <button type="submit" className="btn s primario" disabled={!valido || ocupado}>Guardar rectificación</button>
+    <button type="button" className="btn s" onClick={cancelar}>Cancelar</button>
+  </form>;
 }

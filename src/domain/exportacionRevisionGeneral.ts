@@ -1,6 +1,6 @@
 import type { BaseDatos } from './db';
 import type { CampoDigitalRegistro, RevisionCategoriaRegistro, RevisionFranquiciaRegistro, RevisionDigitalRegistro } from './types';
-import { decisionesDigitalValidas, digitalRegistroCompleta, revisionDigitalRegistroVigente } from './revisionDigitalRegistros';
+import { decisionesDigitalValidas, digitalRegistroCompleta, revisionDigitalRegistroVigente, textoDecisionDigital } from './revisionDigitalRegistros';
 import { CLAVES_CATEGORIA } from './revisionCategoriaIT1';
 import { auditarRevisionGeneral, datoRevisionGeneral, nombreEsMarcaDeVacio, type FilaRevisionGeneral } from './revisionGeneral';
 import { PERFIL_ITINERARIO_28 } from './xlsx/perfilesImportacion';
@@ -99,7 +99,7 @@ function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegi
   const etiquetas = { web:'Web confirmada', googleBusiness:'Ficha Google confirmada', instagram:'Instagram confirmado', facebook:'Facebook confirmado', twitter:'X confirmado', ventaOnline:'Venta online confirmada' } as const;
   for (const campo of Object.keys(etiquetas) as CampoDigitalRegistro[]) {
     const d = digitales[campo];
-    salida['ULIT · ' + etiquetas[campo]] = d?.valor === 'si' ? d.url ?? '' : d?.valor === 'no' ? 'No tiene' : '';
+    salida['ULIT · ' + etiquetas[campo]] = textoDecisionDigital(d);
   }
   return salida;
 }

@@ -4,8 +4,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { baseVacia } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import RadarDigitalIT1 from './RadarDigitalIT1';
-import { capacidadDigitalReal, guardarDigitalReal, type CambioDigitalReal } from '../../store/revisionDigitalReal';
-vi.mock('../../store/revisionDigitalReal',()=>({capacidadDigitalReal:vi.fn(async()=>true),guardarDigitalReal:vi.fn()}));
+import { capacidadDigitalReal, guardarDigitalReal, rectificarDigitalReal, type CambioDigitalReal } from '../../store/revisionDigitalReal';
+vi.mock('../../store/revisionDigitalReal',()=>({SIN_CAPACIDAD:{habilitada:false,sinEnlace:false,busquedaMaps:false,rectificar:false},
+  capacidadDigitalReal:vi.fn(async()=>({habilitada:true,sinEnlace:false,busquedaMaps:false,rectificar:false})),guardarDigitalReal:vi.fn(),rectificarDigitalReal:vi.fn()}));
 import { RITMO_RADAR, guardarResultadosAuto, huellaNegocio } from '../../domain/radarInvestigacion';
 import { CARGA_OVERTURE, capaDesdeJSON } from '../../domain/radarOverture';
 
@@ -21,20 +22,20 @@ function fixture(){
   db.itinerarios.it1={id:'it1',campanaId:'c26',codigo:'IT1',nombre:'IT1',origen:'excel',color:'#123',tramos:[],asignadosIds:[],creado:'2026-10-01'};
   db.importaciones.imp={id:'imp',campanaId:'c26',municipioId:'medina',tipo:'C-excel-itinerario',archivo:'it1.xlsx',
     huella:'abc',fecha:'2026-10-01',filas:12,estado:'confirmada',resumen:{},procedencia:'importado'};
-  for(let i=1;i<=12;i++){
+  for(let i=1;i<=11;i++){
     db.registros['reg'+i]={id:'reg'+i,importacionId:'imp',itinerarioId:'it1',
-      fila:i+1,datos:{'Nombre del negocio':i===12?'':'Comercio ficticio '+i,
-      'Local Vacío':i===12?'1':'0','Dirección':'Calle Inventada','Num':'4','web':i===1?'0':'',
+      fila:i+1,datos:{'Nombre del negocio':i===11?'':'Comercio ficticio '+i,
+      'Local Vacío':i===11?'1':'0','Dirección':'Calle Inventada','Num':'4','web':i===1?'0':'',
       'Google My Bussines':'1'}};
   }
   return db;
 }
 let db=fixture();
-function Pantalla({ modo = 'piloto' }: { modo?: 'piloto' | 'campana' } = {}){
+function Pantalla(){
   return <FuenteOficinaContext.Provider value={{
     db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],
     soloLectura:true,aplicar:()=>{throw Error('El Radar no debe escribir en el censo');},versionReal:20,
-  }}><MemoryRouter><RadarDigitalIT1 modoInicial={modo}/></MemoryRouter></FuenteOficinaContext.Provider>;
+  }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
 }
 /** Servidor simulado: OpenStreetMap, Wikidata y webs ficticias. */
 let marcas:number[]=[];
@@ -60,12 +61,12 @@ function servidor(){
   });
 }
 const trabajo=()=>JSON.parse(localStorage.getItem('ulit-censo-radar-trabajo-v2:c26')??'{}');
-const fila=(n:number)=>within(screen.getByRole('navigation',{name:'Negocios del piloto'}))
+const fila=(n:number)=>within(screen.getByRole('navigation',{name:'Negocios de la campaña'}))
   .getByRole('button',{name:new RegExp(`^Comercio ficticio ${n} Calle`)});
 const foco=()=>screen.getByRole('region',{name:'Investigación del establecimiento'});
 async function investigarTodo(){
   render(<Pantalla/>);
-  fireEvent.click(screen.getByRole('button',{name:'Investigar 10 automáticamente'}));
+  fireEvent.click(screen.getByRole('button',{name:'A fondo: 10 siguientes'}));
   await waitFor(()=>expect(screen.getByText(/Investigación terminada/)).toBeInTheDocument());
 }
 
@@ -97,12 +98,12 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
   });
 
   it('Maps real: Es correcto y guardar usa solo la RPC digital y conserva el enlace tras recuperar la revisión',async()=>{
-    vi.mocked(capacidadDigitalReal).mockResolvedValue(true);
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({habilitada:true,sinEnlace:false,busquedaMaps:false,rectificar:false});
     const aplicar=vi.fn();
     const ui=()=> <FuenteOficinaContext.Provider value={{
       db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
       aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
-    }}><MemoryRouter><RadarDigitalIT1 modoInicial="piloto"/></MemoryRouter></FuenteOficinaContext.Provider>;
+    }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
     const {unmount}=render(ui());
     const google=within(foco()).getAllByRole('row')[2];
     const url=within(google).getByRole('link',{name:'Buscar en Maps'}).getAttribute('href')!;
@@ -126,43 +127,24 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     expect(within(recuperada).queryByRole('button',{name:'Es correcto y guardar'})).not.toBeInTheDocument();
   });
 
-  it('permite activar una muestra de 50 negocios de la campaña cargada y conservar el piloto',()=>{
-    for(let i=13;i<=76;i++){
-      db.registros['reg'+i]={...db.registros.reg1,id:'reg'+i,fila:i+1,
-        datos:{...db.registros.reg1.datos,'Nombre del negocio':'Nuevo negocio 2026 '+i}};
-    }
-    const original=JSON.stringify(db.registros);
-    render(<Pantalla/>);
-    fireEvent.click(screen.getByRole('button',{name:'Muestra real 50'}));
-    expect(screen.getByRole('button',{name:'Investigar 50 automáticamente'})).toBeInTheDocument();
-    expect(within(screen.getByRole('navigation',{name:'Negocios de la muestra'}))
-      .getAllByRole('button')).toHaveLength(50);
-    expect(screen.getByRole('status',{name:'Cobertura de la muestra'})).toHaveTextContent(
-      'De 50 establecimientos: 0 consultados en Overture');
-    expect(screen.getByRole('status',{name:'Progreso de la muestra'})).toHaveTextContent('0 de 50 revisados');
-    expect(JSON.stringify(db.registros)).toBe(original);
-    fireEvent.click(screen.getByRole('button',{name:'Piloto 10'}));
-    expect(within(screen.getByRole('navigation',{name:'Negocios del piloto'}))
-      .getAllByRole('button')).toHaveLength(10);
-  });
   it('campaña completa: incluye todos los ocupados, filtra itinerario y barre Overture sin red externa',async()=>{
     db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
-    for(let i=13;i<=76;i++){
+    for(let i=12;i<=75;i++){
       db.registros['reg'+i]={...db.registros.reg1,id:'reg'+i,itinerarioId:'it2',fila:i+1,
         datos:{...db.registros.reg1.datos,'Nombre del negocio':'Nuevo negocio 2026 '+i}};
     }
     const original=JSON.stringify(db.registros);
     const red=servidor();
-    render(<Pantalla modo="campana"/>);
-    expect(screen.getByRole('button',{name:'Investigar 75 con Overture'})).toBeInTheDocument();
+    render(<Pantalla/>);
+    expect(screen.getByRole('button',{name:'Investigar 74 con Overture'})).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:'IT2'}});
     expect(screen.getByRole('button',{name:'Investigar 64 con Overture'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Investigar 64 con Overture'}));
     await waitFor(()=>expect(screen.getByRole('button',{name:'Barrido local completado'})).toBeDisabled());
     expect(red).not.toHaveBeenCalled();
-    expect(screen.getByRole('status',{name:'Cobertura de la campaña'})).toHaveTextContent('De 64 establecimientos: 64 consultados en Overture');
+    expect(screen.getByRole('status',{name:'Cobertura de la campaña'})).toHaveTextContent('64 consultados en Overture');
     fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:''}});
-    expect(screen.getByRole('button',{name:'Investigar 11 con Overture'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Investigar 10 con Overture'})).toBeInTheDocument();
     expect(JSON.stringify(db.registros)).toBe(original);
   });
   it('investiga en lote, clasifica en bandejas y no escribe nada en el censo',async()=>{
@@ -225,7 +207,7 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     // Nunca convierte «sin coincidencias» en «No».
     expect(trabajo().reg1.decisiones.twitter).toBeUndefined();
     expect(within(foco()).getByRole('heading',{level:2})).not.toHaveTextContent(/^Comercio ficticio 1$/);
-    expect(screen.getByRole('status',{name:'Progreso del piloto'})).toHaveTextContent('1 de 10 revisados');
+    expect(screen.getByRole('status',{name:'Progreso de la campaña'})).toHaveTextContent('1 de 10 revisados');
     fireEvent.keyDown(document.body,{key:'z'});
     expect(trabajo().reg1).toMatchObject({estado:'pendiente',decisiones:{}});
     expect(within(foco()).getByRole('heading',{level:2})).toHaveTextContent('Comercio ficticio 1');
@@ -353,7 +335,7 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     expect(within(foco()).getByRole('status',{name:'Estado de las fuentes'})).toHaveTextContent(/Último intento: \d{2}:\d{2}/);
     expect((globalThis.fetch as unknown as {mock:{calls:[unknown,RequestInit][]}}).mock.calls
       .filter(([,i])=>JSON.parse(String(i.body)).accion==='osm')).toHaveLength(1);
-    expect(screen.getByRole('button',{name:'Investigar 10 automáticamente'})).toBeEnabled();
+    expect(screen.getByRole('button',{name:'A fondo: 10 siguientes'})).toBeEnabled();
     // Durante el enfriamiento no se insiste; se puede continuar sin OSM y revisar igualmente.
     expect(within(foco()).getByRole('button',{name:/Reintentar OpenStreetMap \(desde las/})).toBeDisabled();
     expect(within(foco()).getByRole('button',{name:/Reintentar OpenStreetMap/}).textContent).not.toMatch(/svg/i);
@@ -386,7 +368,7 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     localStorage.setItem('ulit-censo-radar-osm-pausa',String(Date.now()+600_000));
     const red=servidor();
     render(<Pantalla/>);
-    fireEvent.click(screen.getByRole('button',{name:'Reinvestigar todo'}));
+    fireEvent.click(screen.getByRole('button',{name:'A fondo: 10 siguientes'}));
     await waitFor(()=>expect(screen.getByText(/Investigación terminada/)).toBeInTheDocument());
     const tipos=red.mock.calls.map(([,init])=>JSON.parse(String(init?.body)).accion);
     expect(tipos.filter((t)=>t==='osm')).toHaveLength(10);
@@ -423,13 +405,13 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
   it('mide propuestas correctas e incorrectas tras la revisión humana',async()=>{
     servidor();
     await investigarTodo();
-    const avance=screen.getByRole('status',{name:'Progreso del piloto'});
-    expect(avance).toHaveTextContent('6 de 60 campos con propuesta automática (5 relacionadas)');
+    const avance=screen.getByText(/Precisión de las propuestas revisadas/);
+    expect(avance).toHaveTextContent('0 correctas · 0 incorrectas');
     fireEvent.click(fila(2));
     fireEvent.click(within(within(foco()).getAllByRole('row')[3]).getByRole('button',{name:'Instagram: la coincidencia no corresponde'}));
     fireEvent.click(fila(1));
     fireEvent.keyDown(document.body,{key:'Enter'});
-    expect(avance).toHaveTextContent('correctas 4 · incorrectas 1 · sin revisar 1');
+    expect(avance).toHaveTextContent('4 correctas · 1 incorrectas');
   });
 
   it('Overture: propone web, redes y categoría con su nivel; se aceptan con un clic y el censo no cambia',async()=>{
@@ -467,7 +449,7 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     expect(r).toBeDefined();
     const red=servidor();
     render(<Pantalla/>);
-    fireEvent.click(screen.getByRole('button',{name:'Investigar 10 automáticamente'}));
+    fireEvent.click(screen.getByRole('button',{name:'A fondo: 10 siguientes'}));
     await waitFor(()=>expect(screen.getByText(/Investigación terminada/)).toBeInTheDocument());
     const osm=red.mock.calls.filter(([,init])=>JSON.parse(String(init?.body)).accion==='osm').length;
     expect(osm).toBe(9); // el negocio 3 no repite OSM
@@ -475,6 +457,109 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     const filas=within(foco()).getAllByRole('row');
     expect(filas[3]).toHaveTextContent('instagram.com/ficticio3');
     expect(filas[4]).toHaveTextContent('facebook.com/300300300300');
-    expect(screen.getByRole('button',{name:'Todo investigado'})).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Nada pendiente a fondo'})).toBeDisabled();
+  });
+});
+
+describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
+  const V2={habilitada:true,sinEnlace:true,busquedaMaps:true,rectificar:true};
+  const identidad=(i:number)=>({nombre:'Comercio ficticio '+i,direccion:'Calle Inventada',numero:'4'});
+  const revision=(i:number,decisiones:CambioDigitalReal['revision']['decisiones'],extra={})=>({id:'reg'+i,registroId:'reg'+i,campanaId:'c26',
+    identidad:identidad(i),decisiones,porId:'revisor',fecha:'2026-12-03T10:00:00Z',...extra});
+  function Real({aplicar=vi.fn()}:{aplicar?:(c:CambioDigitalReal)=>void}={}){
+    return <FuenteOficinaContext.Provider value={{
+      db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
+      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
+    }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
+  }
+  const filaCampo=(n:number)=>within(foco()).getAllByRole('row')[n];
+
+  it('Enter guarda en el censo lo decidido y avanza; si el servidor falla, no avanza ni pierde el borrador',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    const aplicar=vi.fn();
+    render(<Real aplicar={aplicar}/>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    fireEvent.click(within(filaCampo(1)).getByRole('button',{name:'Web oficial: comprobado que no tiene'}));
+    vi.mocked(guardarDigitalReal).mockRejectedValueOnce(Error('Conflicto con el censo'));
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(screen.getByText(/Conflicto con el censo/)).toBeInTheDocument());
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    expect(trabajo().reg1.decisiones.web.valor).toBe('no');
+    const cambio:CambioDigitalReal={registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}})};
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce(cambio);
+    fireEvent.click(screen.getByRole('button',{name:/Guardar en censo y siguiente/}));
+    await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
+    expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{web:{valor:'no'}});
+    await waitFor(()=>expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument());
+  });
+
+  it('«Sí, sin enlace»: con la 0019 se guarda sin URL (también con Mayús+número); con la 0018 se queda en el borrador',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    const {unmount}=render(<Real/>);
+    await waitFor(()=>expect(within(filaCampo(4)).getByRole('button',{name:'Facebook: tiene, sin copiar el enlace'})).toBeInTheDocument());
+    fireEvent.keyDown(document.body,{key:'!',code:'Digit4',shiftKey:true});
+    expect(trabajo().reg1.decisiones.facebook).toMatchObject({valor:'si'});
+    expect(trabajo().reg1.decisiones.facebook.url).toBeUndefined();
+    expect(filaCampo(4)).toHaveTextContent('Sin enlace');
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce({registroId:'reg1',version:21,revision:revision(1,{facebook:{valor:'si'}})});
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{facebook:{valor:'si'}}));
+    unmount();
+    vi.mocked(guardarDigitalReal).mockClear();
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({...V2,sinEnlace:false,busquedaMaps:false,rectificar:false});
+    render(<Real/>);
+    fireEvent.click(fila(2));
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('hasta aplicar la 0019'));
+    expect(within(filaCampo(4)).queryByRole('button',{name:/sin copiar el enlace/})).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body,{key:'!',code:'Digit4',shiftKey:true});
+    expect(trabajo().reg2).toBeUndefined();
+  });
+
+  it('Maps con la 0019: la búsqueda confirmada se guarda marcada como búsqueda, no como ficha',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    render(<Real/>);
+    const google=filaCampo(2);
+    const url=within(google).getByRole('link',{name:'Buscar en Maps'}).getAttribute('href')!;
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce({registroId:'reg1',version:21,revision:revision(1,{googleBusiness:{valor:'si',url,tipo:'busqueda'}})});
+    const boton=within(google).getByRole('button',{name:'Es correcto y guardar'});
+    await waitFor(()=>expect(boton).toBeEnabled());
+    fireEvent.click(boton);
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{googleBusiness:{valor:'si',url,tipo:'busqueda'}}));
+  });
+
+  it('un borrador de otro ocupante (otra huella) no se aplica ni se reutiliza; uno sin huella sí',()=>{
+    localStorage.setItem('ulit-censo-radar-trabajo-v2:c26',JSON.stringify({
+      reg1:{decisiones:{web:{valor:'no',fecha:''}},descartadas:[],manuales:{},estado:'revisado',actualizado:'2026-11-01T00:00:00Z',huella:'otro negocio|calle|9'},
+      reg2:{decisiones:{web:{valor:'no',fecha:''}},descartadas:[],manuales:{},estado:'pendiente',actualizado:'2026-11-01T00:00:00Z'},
+    }));
+    render(<Pantalla/>);
+    expect(screen.getByRole('button',{name:/^0 Revisados/})).toBeInTheDocument();
+    expect(filaCampo(1)).not.toHaveTextContent('Confirmado por ti');
+    fireEvent.click(within(filaCampo(2)).getByRole('button',{name:'Ficha de Google: comprobado que no tiene'}));
+    expect(trabajo().reg1.decisiones).toEqual({googleBusiness:expect.objectContaining({valor:'no'})});
+    expect(trabajo().reg1.huella).toBe(huellaNegocio(identidad(1)));
+    fireEvent.click(fila(2));
+    expect(filaCampo(1)).toHaveTextContent('Confirmado por ti: No tiene');
+  });
+
+  it('rectificar una decisión oficial exige motivo, usa la RPC de rectificación y muestra el historial',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    db.revisionesDigitalRegistros={reg1:revision(1,{web:{valor:'si',url:'https://a-ficticia.es/'}})};
+    const aplicar=vi.fn();
+    render(<Real aplicar={aplicar}/>);
+    const rect=await within(filaCampo(1)).findByRole('button',{name:'Web oficial: rectificar la decisión oficial'});
+    fireEvent.click(rect);
+    const form=screen.getByRole('form',{name:'Rectificar Web oficial'});
+    const enviar=within(form).getByRole('button',{name:'Guardar rectificación'});
+    expect(enviar).toBeDisabled();
+    fireEvent.change(within(form).getByRole('textbox'),{target:{value:'La web era de un homónimo'}});
+    const cambio:CambioDigitalReal={registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}},{rectificaciones:[
+      {campo:'web',anterior:{valor:'si',url:'https://a-ficticia.es/'},nueva:{valor:'no'},motivo:'La web era de un homónimo',porId:'revisor',fecha:'2026-12-03T11:00:00Z'}]})};
+    vi.mocked(rectificarDigitalReal).mockResolvedValueOnce(cambio);
+    fireEvent.click(enviar);
+    await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
+    expect(rectificarDigitalReal).toHaveBeenCalledWith('reg1',20,identidad(1),'web',{valor:'no'},'La web era de un homónimo');
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
   });
 });

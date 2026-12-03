@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
 import {
-  negociosCampanaRadar, negociosMuestraRealRadar, negociosPilotoRadar, enlacesBusquedaRadar, leerBorradoresRadar, normalizarPerfilRadar, CLAVE_RADAR,
+  negociosCampanaRadar, enlacesBusquedaRadar, leerBorradoresRadar, normalizarPerfilRadar, CLAVE_RADAR,
 } from './radarDigitalIT1';
 
 function fixture(){
@@ -38,48 +38,14 @@ function fixture(){
 }
 beforeEach(()=>localStorage.clear());
 
-describe('Radar Digital: selección del piloto',()=>{
-  it('selecciona exactamente 10 negocios ocupados de IT1/2026 sin tocar el Excel',()=>{
-    const db=fixture();
-    const before=JSON.stringify(db.registros);
-    const casos=negociosPilotoRadar(db,'c26');
-    expect(casos).toHaveLength(10);
-    expect(casos[0]).toMatchObject({id:'r1',nombre:'Negocio ficticio 1',fila:2});
-    expect(casos[9].id).toBe('r10');
-    expect(casos.every(x=>x.datosExcel.web==='0'||x.datosExcel.web==='1')).toBe(true);
-    expect(negociosPilotoRadar(db,'c25')).toEqual([]);
-    expect(JSON.stringify(db.registros)).toBe(before);
-  });
-  it('incluye todos los ocupados identificados, sin límite ni pérdida de los diez del piloto',()=>{
+describe('Radar Digital: selección de la campaña',()=>{
+  it('incluye todos los ocupados identificados, sin límite; conserva los ID de registro (decisiones del piloto)',()=>{
     const db=fixture();
     const todos=negociosCampanaRadar(db,'c26');
     expect(todos).toHaveLength(66);
-    expect(todos.slice(0,10).map((n)=>n.id)).toEqual(negociosPilotoRadar(db,'c26').map((n)=>n.id));
+    expect(todos[0]).toMatchObject({id:'r1',nombre:'Negocio ficticio 1',fila:2});
     expect(todos.every((n)=>n.itinerario==='IT1')).toBe(true);
     expect(negociosCampanaRadar(db,'c25')).toEqual([]);
-  });
-  it('selecciona 50 establecimientos auténticos del Excel 2026, diversos y sin los diez del piloto',()=>{
-    const db=fixture();
-    db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
-    db.importaciones.imp2={...db.importaciones.imp,id:'imp2',archivo:'IT2.xlsx',filas:32};
-    for(let n=1;n<=32;n++) db.registros['it2-'+n]={
-      id:'it2-'+n,importacionId:'imp2',itinerarioId:'it2',fila:n+1,
-      datos:{'Nombre del negocio':'Negocio real de prueba IT2 '+n,'Local Vacío':'0',
-        'Dirección':'Calle Comercio','Num':String(n),'web':'1'},
-    };
-    // Una fila duplicada no debe contar como un segundo negocio diferente.
-    db.registros.duplicado={...db.registros.r15,id:'duplicado',fila:200};
-    const original=JSON.stringify(db.registros);
-    const muestra=negociosMuestraRealRadar(db,'c26');
-    expect(muestra).toHaveLength(50);
-    expect(muestra).toEqual(negociosMuestraRealRadar(db,'c26'));
-    expect(new Set(muestra.map((n)=>n.id)).size).toBe(50);
-    expect(muestra.some((n)=>n.itinerario==='IT1')).toBe(true);
-    expect(muestra.some((n)=>n.itinerario==='IT2')).toBe(true);
-    expect(muestra.some((n)=>n.id==='duplicado')).toBe(false);
-    expect(muestra.every((n)=>!negociosPilotoRadar(db,'c26').some((p)=>p.id===n.id))).toBe(true);
-    expect(negociosMuestraRealRadar(db,'c25')).toEqual([]);
-    expect(JSON.stringify(db.registros)).toBe(original);
   });
   it('prepara búsquedas manuales con nombre, calle y municipio (camino manual más corto)',()=>{
     const links=enlacesBusquedaRadar({nombre:'La Óptica',direccion:'Calle Mayor',numero:'12'});
