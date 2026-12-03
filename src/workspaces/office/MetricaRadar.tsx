@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DEF_VARIABLE } from '../../domain/digital';
-import { interpretarMetrica, textoMetrica } from '../../domain/metricasDigitalesRegistro';
+import { interpretarMetrica, LIMITE_ENTRADA_METRICA, textoMetrica } from '../../domain/metricasDigitalesRegistro';
 import type { CampoMetricaDigital, DecisionMetricaDigital } from '../../domain/types';
 
 interface Props {
@@ -40,7 +40,7 @@ export function MetricaRadar({ campo, excel, entrada, guardado, ocupado, editar,
         <option value="">Pendiente</option><option value="si">Sí</option><option value="no">No</option>
         <option value="sin-info">Sin información</option>
       </select> : <>
-        <input aria-label={etiqueta} placeholder="Pendiente · ej. 42,9 mil" value={valor === 'sin-info' ? '' : valor}
+        <input aria-label={etiqueta} placeholder="Pendiente · ej. 42,9 mil" maxLength={LIMITE_ENTRADA_METRICA} value={valor === 'sin-info' ? '' : valor}
           disabled={ocupado} aria-invalid={invalido} onChange={e => cambiar(e.target.value)}/>
         <button type="button" className="btn s" disabled={ocupado} aria-pressed={valor === 'sin-info'}
           onClick={() => cambiar(valor === 'sin-info' ? '' : 'sin-info')}>Sin información</button>

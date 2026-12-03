@@ -285,7 +285,7 @@ describe('Radar · conservación de borradores', () => {
     const csv = csvRadar([n], { r1: { ...trabajoVacio(), decisiones: { web: { valor: 'no', fecha: '' }, instagram: { valor: 'si', url: 'https://www.instagram.com/a', fecha: '' } } } },
       { r1: { web: { valor: 'si' }, googleBusiness: { valor: 'si', url: maps, tipo: 'busqueda' } } });
     const fila = csv.split('\r\n')[1];
-    expect(fila).toContain(';2/6;');
+    expect(fila).toContain(';2/8 · Incompleta;');
     expect(fila).toContain('Sí;(sin enlace)');
     expect(fila).toContain(`Búsqueda en Maps: ${maps}`);
     expect(fila).toContain('https://www.instagram.com/a');
@@ -479,4 +479,20 @@ describe('Radar: priorización de los Sí del Excel sin enlaces encontrados',()=
     t.decisiones.instagram={valor:'no',fecha:new Date().toISOString()};
     expect(camposExcelSinEnlace(n,r,t)).toEqual([]);
   });
+});
+
+it('aparta métricas anteriores a una rectificación de su campo o dependencia y protege al nuevo ocupante', () => {
+  const n = negocio();
+  const fecha = '2026-12-03T10:00:00Z';
+  const dato = { entrada: '42,9 mil', fecha };
+  const registro = { ...trabajoVacio(), huella: huellaNegocio(n),
+    metricas: { seguidoresInstagram: dato, respondeResenas: { entrada: 'si', fecha }, seguidoresFacebook: dato } };
+  const guardados = trabajosDesdeTexto(JSON.stringify({ [n.id]: registro }));
+  expect(trabajoDe(guardados, negocio({ nombre: 'Otro ocupante' }))).toBeUndefined();
+  const historial = [{ campo: 'instagram', fecha }, { campo: 'numResenas', fecha }];
+  const actual = trabajoDe(guardados, n, historial)!;
+  expect(actual.metricas).toEqual({ seguidoresFacebook: dato });
+  expect(actual.metricasPorReconfirmar).toEqual({ seguidoresInstagram: dato, respondeResenas: { entrada: 'si', fecha } });
+  const reconfirmado = reconfirmarBorrador(actual, fecha, historial);
+  expect(trabajoDe({ [n.id]: reconfirmado }, n, historial)?.metricas?.seguidoresInstagram?.entrada).toBe(dato.entrada);
 });

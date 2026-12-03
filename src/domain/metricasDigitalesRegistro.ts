@@ -1,6 +1,8 @@
 import { DEF_VARIABLE, esExigible, numeroRedes } from './digital';
 import type { CampoMetricaDigital, DecisionMetricaDigital, DecisionesOficialesDigitales, RevisionDigital } from './types';
 
+export const LIMITE_ENTRADA_METRICA = 80;
+
 export const METRICAS_DIGITALES = [
   'numResenas', 'respondeResenas', 'seguidoresInstagram', 'seguidoresFacebook', 'seguidoresTwitter',
 ] as const satisfies readonly CampoMetricaDigital[];
@@ -33,8 +35,11 @@ function revisionDe(decisiones: DecisionesOficialesDigitales): Pick<RevisionDigi
   return { datos };
 }
 
+export const padreMetrica = (campo: CampoMetricaDigital) =>
+  DEF_VARIABLE[campo].depende as 'googleBusiness' | 'instagram' | 'facebook' | 'twitter';
+
 export function estadoMetrica(decisiones: DecisionesOficialesDigitales, campo: CampoMetricaDigital) {
-  const padre = DEF_VARIABLE[campo].depende as 'googleBusiness' | 'instagram' | 'facebook' | 'twitter';
+  const padre = padreMetrica(campo);
   if (!decisiones[padre]) return 'pendiente';
   if (!esExigible(revisionDe(decisiones), campo)) return 'no-aplica';
   return decisiones[campo]?.valor === 'sin-info' ? 'sin-info' : decisiones[campo] ? 'confirmado' : 'pendiente';

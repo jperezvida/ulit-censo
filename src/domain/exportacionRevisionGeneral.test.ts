@@ -67,7 +67,7 @@ describe('Exportación 2026 · datos efectivos de revisión', () => {
 
   it('incluye las 28 cabeceras reales del itinerario más trazabilidad', () => {
     expect(COLUMNAS_REVISION_GENERAL_2026.length).toBe(51);
-    expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Revisión digital (6 campos)');
+    expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Revisión digital');
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Venta online confirmada');
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Revisión franquicia');
     expect(COLUMNAS_REVISION_GENERAL_2026).toContain('ULIT · Fecha revisión franquicia');
@@ -171,7 +171,7 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     // Pendientes: el valor del Excel se mantiene y nunca se convierte en «No».
     expect(f[cab('facebook')]).toBe('1');
     expect(f['ULIT · Facebook confirmado']).toBe('Pendiente de comprobar');
-    expect(f['ULIT · Revisión digital (6 campos)']).toBe('2 de 6 confirmados');
+    expect(f['ULIT · Revisión digital']).toBe('Incompleta · 2 de 6 resueltos');
     expect(f[cab('franquicia')]).toBe('1');
     expect(f[cab('actividad')]).toBe('Panadería');
     expect(db.registros.r2).toEqual(original);
@@ -179,7 +179,7 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     db.revisionesDigitalRegistros.r2.identidad.numero = '10';
     const g = exportarRevisionGeneral(db, 'c26', 'it2').filas[0];
     expect(g[cab('web')]).toBe('0');
-    expect(g['ULIT · Revisión digital (6 campos)']).toBe('0 de 6 confirmados');
+    expect(g['ULIT · Revisión digital']).toBe('Incompleta · 0 de 6 resueltos');
   });
 
   it('exporta las métricas en las columnas originales y documenta su procedencia en el XLSX', async () => {
@@ -220,11 +220,18 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     expect(hoja.getCell(fila, PERFIL_ITINERARIO_28.columnas.findIndex(c => c.clave === 'numRedes') + 1).value).toBe('2');
     expect(wb.getWorksheet('Origen y correcciones')!.getRow(fila).values).toContain(f[traza]);
 
+    delete db.revisionesDigitalRegistros.r2.decisiones.seguidoresInstagram;
+    const pendiente = exportarRevisionGeneral(db, 'c26', 'it2');
+    expect(pendiente.filas[0][cab('seguidoresInstagram')]).toBe('');
+    expect(pendiente.filas[0]['ULIT · Revisión digital']).toBe('Incompleta · 8 de 9 resueltos');
+    expect(pendiente.resumen.digitalCompleta).toBe(0);
     delete db.revisionesDigitalRegistros.r2.decisiones.twitter;
     expect(exportarRevisionGeneral(db, 'c26', 'it2').filas[0][cab('numRedes')]).toBe('');
     db.revisionesDigitalRegistros.r2.identidad.nombre = 'Ocupante anterior';
     const nueva = exportarRevisionGeneral(db, 'c26', 'it2').filas[0];
-    expect(nueva[cab('numResenas')]).toBe('21');
+    expect(nueva[cab('numResenas')]).toBe('');
+    expect(nueva[traza]).toContain('(Excel: 21)');
+    expect(db.registros.r2.datos[cab('numResenas')]).toBe('21');
     expect(nueva[traza]).toContain('histórico, pendiente');
     expect(nueva[traza]).not.toContain('aproximado');
   });
@@ -262,7 +269,7 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     // Nunca revisada: pendiente, con el Excel intacto.
     expect(f['ULIT · X confirmado']).toBe('Pendiente de comprobar');
     expect(f[cab('twitter')]).toBe('1');
-    expect(f['ULIT · Revisión digital (6 campos)']).toBe('3 de 6 confirmados');
+    expect(f['ULIT · Revisión digital']).toBe('Incompleta · 3 de 9 resueltos');
     expect(f['ULIT · Campos corregidos']).toContain(cab('instagram'));
     // Local vacío: no aplica (distinto de pendiente).
     const vacio = salida.filas.find((x) => x['ULIT · Registro origen'] === 'r1')!;

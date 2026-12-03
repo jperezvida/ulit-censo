@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estadoMetrica, interpretarMetrica, redesOficiales } from './metricasDigitalesRegistro';
-import { digitalRegistroCompleta } from './revisionDigitalRegistros';
+import { digitalRegistroCompleta, progresoDigitalRegistro } from './revisionDigitalRegistros';
 import type { RevisionDigitalRegistro } from './types';
 
 describe('métricas oficiales del Radar', () => {
@@ -28,12 +28,12 @@ describe('métricas oficiales del Radar', () => {
     expect(estadoMetrica(r.decisiones, 'seguidoresFacebook')).toBe('no-aplica');
     r.decisiones.twitter = no;
     expect(redesOficiales(r.decisiones)).toBe(1);
-    expect(digitalRegistroCompleta(r)).toBe(true);
-    expect(digitalRegistroCompleta(r, true)).toBe(false);
+    expect(progresoDigitalRegistro(r)).toMatchObject({ guardados: 6, exigibles: 9, completa: false });
+    expect(digitalRegistroCompleta(r)).toBe(false);
     r.decisiones.numResenas = { valor: 0 };
     r.decisiones.seguidoresInstagram = { valor: 'sin-info' };
     expect(estadoMetrica(r.decisiones, 'respondeResenas')).toBe('no-aplica');
     expect(estadoMetrica(r.decisiones, 'seguidoresInstagram')).toBe('sin-info');
-    expect(digitalRegistroCompleta(r, true)).toBe(true);
+    expect(digitalRegistroCompleta(r)).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resumenItinerarios } from './oficina';
 import { baseVacia } from './db';
 import { CAMPOS_DIGITAL_REGISTRO, esBusquedaMaps, textoDecisionDigital, decisionesDigitalValidas, digitalRegistroCompleta, prepararDigitalRegistros } from './revisionDigitalRegistros';
 
@@ -33,6 +34,22 @@ describe('Revisión digital oficial por registro',()=>{
     expect(decisionesDigitalValidas({web:{valor:'si',url:'https://192.168.1.1/'},instagram:{valor:'si',url:'https://[::1]/'},
       facebook:{valor:'si',url:'https://a.es:8443/'},twitter:{valor:'si',url:'https://u:p@a.es/'}})).toEqual({});
   });
+  it('el resumen del itinerario exige seguidores si consta la presencia oficial de una red', () => {
+    const db = fixture();
+    db.registros.r1.itinerarioId = 'it1';
+    db.itinerarios.it1 = { id: 'it1', campanaId: 'c26', codigo: 'IT1', nombre: 'Itinerario 1',
+      color: '#123', origen: 'excel', tramos: [], asignadosIds: [], creado: '2026-12-03' };
+    db.revisionesDigitalRegistros!.r1 = {
+      id: 'r1', registroId: 'r1', campanaId: 'c26', identidad: { nombre: 'Tienda ficticia', direccion: 'Calle Ejemplo', numero: '5' },
+      decisiones: { web: { valor: 'no' }, googleBusiness: { valor: 'no' }, instagram: { valor: 'si' },
+        facebook: { valor: 'no' }, twitter: { valor: 'no' }, ventaOnline: { valor: 'no' } },
+      porId: 'persona', fecha: '2026-12-03',
+    };
+    expect(resumenItinerarios(db, 'c26', [])[0].digitalExcel).toEqual({ hechos: 0, pendientes: 1 });
+    db.revisionesDigitalRegistros!.r1.decisiones.seguidoresInstagram = { valor: 0 };
+    expect(resumenItinerarios(db, 'c26', [])[0].digitalExcel).toEqual({ hechos: 1, pendientes: 0 });
+  });
+
   it('distingue guardado parcial, completo y cambio de identidad sin modificar el original',()=>{
     const db=fixture();
     const antes=JSON.stringify(db.registros);

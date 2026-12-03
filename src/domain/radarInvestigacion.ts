@@ -1,3 +1,6 @@
+import { LIMITE_ENTRADA_METRICA, METRICAS_DIGITALES, padreMetrica } from './metricasDigitalesRegistro';
+import { progresoDigitalRegistro } from './revisionDigitalRegistros';
+import type { CampoMetricaDigital, DecisionesOficialesDigitales } from './types';
 import { claveCalle, normalizar } from './text.js';
 import {
   leerBorradoresRadar, normalizarPerfilRadar, REDES_RADAR, type NegocioPiloto, type RedRadar,
@@ -562,7 +565,11 @@ const sinBarra = (u: string) => u.replace(/\/+$/, '').replace(/^https:\/\/www\./
 export interface DecisionRadar { valor: 'si' | 'no'; url?: string; tipo?: 'busqueda'; fecha: string; manual?: boolean }
 /** Aceptar o descartar la categoría propuesta. Solo borrador del Radar: no toca el censo. */
 export interface DecisionCategoria { valor: 'si' | 'no'; id: string; etiqueta: string; fecha: string }
+type BorradoresMetricasRadar = Partial<Record<CampoMetricaDigital, { entrada: string; fecha: string }>>;
+
 export interface TrabajoRadar {
+  metricas?: BorradoresMetricasRadar;
+  metricasPorReconfirmar?: BorradoresMetricasRadar;
   decisiones: Partial<Record<CampoRadar, DecisionRadar>>;
   /** Claves «campo|url» de coincidencias que NO corresponden al establecimiento. */
   descartadas: string[];
@@ -745,11 +752,26 @@ function decisionesValidas(dato: unknown): Partial<Record<CampoRadar, DecisionRa
   return res;
 }
 
+function metricasValidas(dato: unknown): BorradoresMetricasRadar {
+  if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return {};
+  const res: BorradoresMetricasRadar = {};
+  for (const campo of METRICAS_DIGITALES) {
+    const d = (dato as BorradoresMetricasRadar)[campo];
+    if (typeof d?.entrada !== 'string' || !d.entrada.length || d.entrada.length > LIMITE_ENTRADA_METRICA) continue;
+    res[campo] = { entrada: d.entrada, fecha: fechaValida(d.fecha) ? d.fecha : '' };
+  }
+  return res;
+}
+
 function trabajoValido(dato: unknown): TrabajoRadar | null {
   if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return null;
   const d = dato as Partial<TrabajoRadar>;
   const t = trabajoVacio();
   t.decisiones = decisionesValidas(d.decisiones);
+  const metricas = metricasValidas(d.metricas);
+  const metricasPorReconfirmar = metricasValidas(d.metricasPorReconfirmar);
+  if (Object.keys(metricas).length) t.metricas = metricas;
+  if (Object.keys(metricasPorReconfirmar).length) t.metricasPorReconfirmar = metricasPorReconfirmar;
   const reconfirmar = decisionesValidas(d.porReconfirmar);
   if (Object.keys(reconfirmar).length) t.porReconfirmar = reconfirmar;
   if (Array.isArray(d.descartadas)) {
@@ -774,10 +796,15 @@ function trabajoValido(dato: unknown): TrabajoRadar | null {
 export interface RectificacionRadar { campo: string; fecha: string }
 const msFecha = (f: string | undefined) => (f && fechaValida(f) ? Date.parse(f) : 0);
 /** Última rectificación oficial de cada campo (ms). */
-function ultimaRectificacion(rects: readonly RectificacionRadar[] | undefined): Partial<Record<CampoRadar, number>> {
-  const res: Partial<Record<CampoRadar, number>> = {};
-  for (const r of rects ?? []) if (esCampo(r.campo)) res[r.campo] = Math.max(res[r.campo] ?? 0, msFecha(r.fecha) || 8.64e15 - 1);
+function ultimaRectificacion(rects: readonly RectificacionRadar[] | undefined): Map<string, number> {
+  const res = new Map<string, number>();
+  for (const r of rects ?? []) res.set(r.campo, Math.max(res.get(r.campo) ?? 0, msFecha(r.fecha) || 8.64e15 - 1));
   return res;
+}
+
+function ultimaRectificacionMetrica(campo: CampoMetricaDigital, ultima: Map<string, number>): number {
+  return Math.max(ultima.get(campo) ?? 0, ultima.get(padreMetrica(campo)) ?? 0,
+    campo === 'respondeResenas' ? ultima.get('numResenas') ?? 0 : 0);
 }
 
 /**
@@ -797,14 +824,26 @@ export function borradorAplicable(t: TrabajoRadar | undefined, huella: string | 
   const porReconfirmar: TrabajoRadar['decisiones'] = { ...t.porReconfirmar };
   const ultima = ultimaRectificacion(rects);
   for (const [campo, d] of Object.entries(t.decisiones) as [CampoRadar, DecisionRadar][]) {
-    const superada = ultima[campo] !== undefined && msFecha(d.fecha) <= ultima[campo]!;
+    const fechaRectificacion = ultima.get(campo);
+    const superada = fechaRectificacion !== undefined && msFecha(d.fecha) <= fechaRectificacion;
     if (legado || superada) porReconfirmar[campo] = d; else decisiones[campo] = d;
   }
+  const metricas: BorradoresMetricasRadar = {};
+  const metricasPorReconfirmar = { ...t.metricasPorReconfirmar };
+  for (const campo of METRICAS_DIGITALES) {
+    const d = t.metricas?.[campo];
+    if (!d) continue;
+    const rectificacion = ultimaRectificacionMetrica(campo, ultima);
+    if (!t.huella || !huella || (rectificacion && msFecha(d.fecha) <= rectificacion)) metricasPorReconfirmar[campo] = d;
+    else metricas[campo] = d;
+  }
+  const hayMetricas = Object.keys(metricasPorReconfirmar).length > 0;
   const hay = Object.keys(porReconfirmar).length > 0;
-  const { porReconfirmar: _omitido, ...resto } = t;
+  const { porReconfirmar: _omitido, metricas: _metricas, metricasPorReconfirmar: _porReconfirmar, ...resto } = t;
   return { ...resto, decisiones, ...(hay ? { porReconfirmar } : {}),
+    ...(Object.keys(metricas).length ? { metricas } : {}), ...(hayMetricas ? { metricasPorReconfirmar } : {}),
     // Un «revisado» heredado sin comprobar identidad no cuenta como revisado.
-    estado: legado && hay ? 'pendiente' : t.estado };
+    estado: legado && (hay || hayMetricas) ? 'pendiente' : t.estado };
 }
 
 /** Borrador aplicable a este negocio (misma identidad), con lo dudoso apartado en `porReconfirmar`. */
@@ -821,11 +860,18 @@ export function reconfirmarBorrador(t: TrabajoRadar, ahora: string, rects?: read
   const decisiones = { ...t.decisiones };
   for (const [campo, d] of Object.entries(t.porReconfirmar ?? {}) as [CampoRadar, DecisionRadar][]) {
     if (decisiones[campo]) continue;
-    const ms = Math.max(msFecha(ahora), (ultima[campo] ?? 0) + 1);
+    const ms = Math.max(msFecha(ahora), (ultima.get(campo) ?? 0) + 1);
     decisiones[campo] = { ...d, fecha: new Date(Math.min(ms, 8.64e15)).toISOString() };
   }
-  const { porReconfirmar: _omitido, ...resto } = t;
-  return { ...resto, decisiones, estado: 'pendiente' };
+  const metricas = { ...t.metricas };
+  for (const campo of METRICAS_DIGITALES) {
+    const d = t.metricasPorReconfirmar?.[campo];
+    if (!d || metricas[campo]) continue;
+    const ms = Math.max(msFecha(ahora), ultimaRectificacionMetrica(campo, ultima) + 1);
+    metricas[campo] = { ...d, fecha: new Date(Math.min(ms, 8.64e15)).toISOString() };
+  }
+  const { porReconfirmar: _omitido, metricasPorReconfirmar: _metricas, ...resto } = t;
+  return { ...resto, decisiones, ...(Object.keys(metricas).length ? { metricas } : {}), estado: 'pendiente' };
 }
 export function trabajosDesdeTexto(raw: string | null): TrabajosRadar {
   if (!raw || raw.length > 1_000_000) return {};
@@ -955,8 +1001,8 @@ const celda = (v: string) => {
   const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-/** Decisiones oficiales mínimas para el CSV (evita depender del tipo del censo). */
-export type OficialesRadar = Record<string, Partial<Record<CampoRadar, { valor: 'si' | 'no'; url?: string; tipo?: 'busqueda' }>>>;
+/** Decisiones oficiales vigentes por registro. */
+export type OficialesRadar = Record<string, DecisionesOficialesDigitales>;
 /**
  * CSV para revisar o integrar después: valor del Excel, decisión y evidencia.
  * Lo guardado en el censo prevalece sobre el borrador local; la columna «Guardado en censo» lo distingue.
@@ -971,9 +1017,9 @@ export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar, ofi
   const filas = negocios.map((n) => {
     const t = trabajoDe(trabajos, n, rectificaciones[n.id]) ?? trabajoVacio();
     const of = oficiales[n.id] ?? {};
-    const guardados = CAMPOS_RADAR.filter((c) => of[c.clave]).length;
-    return [String(n.fila), n.nombre, `${n.direccion}, ${n.numero}`, t.estado === 'revisado' ? 'Revisada' : 'Pendiente',
-      guardados ? `${guardados}/6` : 'Sin guardar',
+    const { guardados, exigibles, completa } = progresoDigitalRegistro({ decisiones: of });
+    return [String(n.fila), n.nombre, `${n.direccion}, ${n.numero}`, t.estado === 'revisado' ? 'Revisada localmente' : 'Pendiente',
+      guardados ? `${guardados}/${exigibles} · ${completa ? 'Completa' : 'Incompleta'}` : 'Sin guardar',
       ...CAMPOS_RADAR.flatMap((c) => {
         // Lo conservado sin reconfirmar se exporta como tal: nunca como decisión vigente.
         const reconfirmar = !of[c.clave] && !t.decisiones[c.clave] ? t.porReconfirmar?.[c.clave] : undefined;
