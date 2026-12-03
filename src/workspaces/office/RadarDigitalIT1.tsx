@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Ban, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPaste, Download, ExternalLink, History,
   LoaderCircle, PenLine, RefreshCw, ScanSearch, Search, ShieldCheck, Undo2, Upload, XCircle,
@@ -116,11 +116,14 @@ export const LOTE_A_FONDO = 25;
 export default function RadarDigitalIT1() {
   const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const [itinerario, setItinerario] = useState('');
+  // Desde el panel de itinerarios se llega ya filtrado (?it=IT3).
+  const [parametros] = useSearchParams();
+  const [itinerario, setItinerario] = useState(() => parametros.get('it')?.slice(0, 80) ?? '');
   const todos = useMemo(() => campana ? negociosCampanaRadar(db, campana.id) : [], [db, campana?.id]);
   const itinerarios = useMemo(() => [...new Set(todos.map((n) => n.itinerario ?? 'Sin itinerario'))]
     .sort((a,b) => a.localeCompare(b, 'es', { numeric: true })), [todos]);
-  const negocios = useMemo(() => todos.filter((n) => !itinerario || n.itinerario === itinerario), [todos, itinerario]);
+  const filtroIt = itinerarios.includes(itinerario) ? itinerario : '';
+  const negocios = useMemo(() => todos.filter((n) => !filtroIt || n.itinerario === filtroIt), [todos, filtroIt]);
   /** Identidad vigente de cada registro: los borradores se atan a ella. */
   const huellas = useMemo(() => new Map(todos.map((n) => [n.id, huellaNegocio(n)])), [todos]);
   const municipio = (campana && db.municipios[campana.municipioId]?.nombre) || 'Medina del Campo';
@@ -682,7 +685,7 @@ export default function RadarDigitalIT1() {
         <h1><ScanSearch size={22} aria-hidden="true"/> Radar Digital <small>Campaña {campana.anio} · {negocios.length} negocios</small></h1>
       </div>
       <label className="radar-selector-it">
-        Itinerario <select aria-label="Filtrar por itinerario" value={itinerario} disabled={!!progreso}
+        Itinerario <select aria-label="Filtrar por itinerario" value={filtroIt} disabled={!!progreso}
           onChange={(e) => { setItinerario(e.target.value); setSeleccionId(null); setFiltro('todos'); }}>
           <option value="">Todos los itinerarios</option>
           {itinerarios.map((it) => <option key={it} value={it}>{it}</option>)}

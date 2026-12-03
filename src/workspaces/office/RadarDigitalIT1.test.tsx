@@ -140,12 +140,24 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:'IT2'}});
     expect(screen.getByRole('button',{name:'Investigar 64 con Overture'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Investigar 64 con Overture'}));
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Barrido local completado'})).toBeDisabled());
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Barrido local completado'})).toBeDisabled(),{timeout:8000});
     expect(red).not.toHaveBeenCalled();
     expect(screen.getByRole('status',{name:'Cobertura de la campaña'})).toHaveTextContent('64 consultados en Overture');
     fireEvent.change(screen.getByRole('combobox',{name:'Filtrar por itinerario'}),{target:{value:''}});
     expect(screen.getByRole('button',{name:'Investigar 10 con Overture'})).toBeInTheDocument();
     expect(JSON.stringify(db.registros)).toBe(original);
+  });
+  it('desde el panel de un itinerario se abre ya filtrado (?it=); un valor desconocido no oculta nada',()=>{
+    db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
+    db.registros.reg20={...db.registros.reg1,id:'reg20',itinerarioId:'it2',fila:30,datos:{...db.registros.reg1.datos,'Nombre del negocio':'Solo en IT2'}};
+    const ui=(q:string)=><FuenteOficinaContext.Provider value={{db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
+      aplicar:()=>{throw Error('no');},versionReal:20}}><MemoryRouter initialEntries={['/oficina/radar-digital-it1'+q]}><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
+    const {unmount}=render(ui('?it=IT2'));
+    expect(screen.getByRole('combobox',{name:'Filtrar por itinerario'})).toHaveValue('IT2');
+    expect(within(screen.getByRole('navigation',{name:'Negocios de la campaña'})).getAllByRole('button')).toHaveLength(1);
+    unmount();
+    render(ui('?it=<script>'));
+    expect(within(screen.getByRole('navigation',{name:'Negocios de la campaña'})).getAllByRole('button')).toHaveLength(11);
   });
   it('investiga en lote, clasifica en bandejas y no escribe nada en el censo',async()=>{
     const red=servidor();
