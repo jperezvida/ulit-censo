@@ -119,6 +119,7 @@ describe('Radar Digital IT1 · bandeja de investigación automática',()=>{
     unmount();
     db.revisionesDigitalRegistros={reg1:cambio.revision};
     render(ui());
+    fireEvent.click(fila(1));
     const recuperada=within(foco()).getAllByRole('row')[2];
     expect(recuperada).toHaveTextContent('Guardado en censo: Sí');
     expect(within(recuperada).getByRole('link',{name:'Búsqueda en Maps confirmada'})).toHaveAttribute('href',url);
