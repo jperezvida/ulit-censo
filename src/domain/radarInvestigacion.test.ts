@@ -6,7 +6,7 @@ import {
   evidenciasPagina, fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio,
   investigarNegocio, leerResultadosAuto, leerTrabajos, lugaresDesdeEtiquetas, marcaDesdeWikidata,
   mencionesEnTexto, nivelEvidencia, nombresEquivalentes, perfilDesdeValor, resultadoVigente,
-  trabajoVacio, vistaCampo, webSegura, type EvidenciaRadar, type LugarOSM, type ServiciosRadar,
+  trabajoVacio, vistaCampo, webSegura, trabajoDe, reconfirmarBorrador, trabajosDesdeTexto, type EvidenciaRadar, type LugarOSM, type ServiciosRadar,
 } from './radarInvestigacion';
 
 const MUNICIPIO = 'Medina del Campo';
@@ -270,7 +270,7 @@ describe('Radar · conservación de borradores', () => {
   });
   it('CSV con valor del Excel, decisión y evidencia; neutraliza fórmulas', () => {
     const n = negocio({ nombre: '=HYPERLINK("x")', datosExcel: { web: '1', ventaOnline: '', googleBusiness: '0', instagram: '', facebook: '', twitter: '' } });
-    const csv = csvRadar([n], { r1: { ...trabajoVacio(), decisiones: { web: { valor: 'si', url: 'https://a.es/', fecha: '' }, googleBusiness: { valor: 'no', fecha: '' } } } });
+    const csv = csvRadar([n], { r1: { ...trabajoVacio(), huella: huellaNegocio(n), decisiones: { web: { valor: 'si', url: 'https://a.es/', fecha: '' }, googleBusiness: { valor: 'no', fecha: '' } } } });
     const [cab, fila] = csv.replace('﻿', '').split('\r\n');
     expect(cab).toContain('Web oficial · Excel;Web oficial · Radar;Web oficial · Evidencia');
     expect(fila).toContain(`"'=HYPERLINK(""x"")"`);
@@ -291,6 +291,40 @@ describe('Radar · conservación de borradores', () => {
     expect(fila).toContain('https://www.instagram.com/a');
     const otro = csvRadar([n], { r1: { ...trabajoVacio(), huella: 'otro|negocio|1', decisiones: { web: { valor: 'no', fecha: '' } } } });
     expect(otro.split('\r\n')[1]).not.toMatch(/;No;;/);
+  });
+  it('borrador antiguo sin huella: se conserva «por reconfirmar», no cuenta como decisión y se reconfirma a mano', () => {
+    const n = negocio({});
+    const antiguo = { ...trabajoVacio(), estado: 'revisado' as const, decisiones: { web: { valor: 'si' as const, url: 'https://a.es/', fecha: '2026-10-01T00:00:00Z' } } };
+    const t = trabajoDe({ r1: antiguo }, n)!;
+    expect(t.decisiones).toEqual({});
+    expect(t.porReconfirmar?.web?.url).toBe('https://a.es/');
+    expect(t.estado).toBe('pendiente');
+    expect(csvRadar([n], { r1: antiguo }).split('\r\n')[1]).toContain(';Por reconfirmar (Sí);https://a.es/;');
+    const ok = reconfirmarBorrador({ ...t, huella: huellaNegocio(n) }, '2026-12-03T10:00:00Z');
+    expect(ok.porReconfirmar).toBeUndefined();
+    expect(ok.decisiones.web).toMatchObject({ valor: 'si', url: 'https://a.es/', fecha: '2026-12-03T10:00:00.000Z' });
+    expect(trabajoDe({ r1: ok }, n)!.decisiones.web?.valor).toBe('si');
+    // Sobrevive a guardar y leer (localStorage / copia exportada).
+    expect(trabajosDesdeTexto(JSON.stringify({ r1: { ...t, huella: huellaNegocio(n) } })).r1.porReconfirmar?.web?.url).toBe('https://a.es/');
+  });
+  it('una decisión retirada por rectificación oficial no reaparece desde un borrador anterior (otro navegador o copia)', () => {
+    const n = negocio({});
+    const rects = [{ campo: 'web', fecha: '2026-12-02T12:00:00Z' }];
+    const deOtroNavegador = { ...trabajoVacio(), huella: huellaNegocio(n), decisiones: {
+      web: { valor: 'si' as const, url: 'https://a.es/', fecha: '2026-12-01T09:00:00Z' },
+      instagram: { valor: 'no' as const, fecha: '2026-12-01T09:00:00Z' } } };
+    const t = trabajoDe({ r1: deOtroNavegador }, n, rects)!;
+    expect(Object.keys(t.decisiones)).toEqual(['instagram']);
+    expect(t.porReconfirmar?.web?.valor).toBe('si');
+    // Una fecha sin valor o igual a la rectificación tampoco vale.
+    expect(trabajoDe({ r1: { ...deOtroNavegador, decisiones: { web: { valor: 'si' as const, fecha: '' } } } }, n, rects)!.decisiones).toEqual({});
+    expect(trabajoDe({ r1: { ...deOtroNavegador, decisiones: { web: { valor: 'no' as const, fecha: '2026-12-02T12:00:00Z' } } } }, n, rects)!.decisiones).toEqual({});
+    // Una decisión tomada DESPUÉS de la rectificación sí vale.
+    expect(trabajoDe({ r1: { ...deOtroNavegador, decisiones: { web: { valor: 'no' as const, fecha: '2026-12-02T12:00:01Z' } } } }, n, rects)!.decisiones.web?.valor).toBe('no');
+    // Reconfirmar con el reloj atrasado queda igualmente por delante de la rectificación.
+    const ok = reconfirmarBorrador(t, '2026-12-01T00:00:00Z', rects);
+    expect(trabajoDe({ r1: ok }, n, rects)!.decisiones.web?.valor).toBe('si');
+    expect(csvRadar([n], { r1: deOtroNavegador }, {}, { r1: rects }).split('\r\n')[1]).toContain(';Por reconfirmar (Sí);https://a.es/;');
   });
 });
 

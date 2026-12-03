@@ -15,6 +15,7 @@ import {
   CAMPOS_RADAR, TEXTO_BANDEJA, TEXTO_CRITERIO, TEXTO_ESTADO, TEXTO_FUENTE,
   bandejaDe, campoDeEnlace, camposExcelSinEnlace, medirPiloto, confirmarRelacionadas, csvRadar, discrepaExcel, emparejarOSM,
   fusionarTrabajos, guardarResultadosAuto, guardarTrabajos, huellaNegocio, trabajoDe, type OficialesRadar,
+  borradorAplicable, reconfirmarBorrador,
   investigarNegocio, leerResultadosAuto, causaFallo, completarConOSM, continuarSinOSM, esFalloOSM, leerTrabajos, nivelEvidencia, resultadoVigente,
   sanearResultado, trabajosDesdeTexto, turnosEspaciados, trabajoVacio, unirEvidencias, vistaCampo,
   nivelCoincidencia, TEXTO_COINCIDENCIA, type AporteExterno,
@@ -176,8 +177,9 @@ export default function RadarDigitalIT1() {
   }, [resultados]);
   const filas = useMemo(() => negocios.map((n, i) => {
     // El borrador de otro ocupante (corrección de nombre o dirección) no se aplica.
-    const borrador = trabajoDe(trabajos, n) ?? trabajoVacio();
     const oficial = oficiales.get(n.id)?.revision;
+    // Sin huella o anterior a una rectificación oficial: se conserva aparte y no cuenta como decisión.
+    const borrador = trabajoDe(trabajos, n, oficial?.rectificaciones) ?? trabajoVacio();
     const decisiones = { ...borrador.decisiones };
     if (oficial) for (const campo of CAMPOS_DIGITAL_REGISTRO) {
       const d = oficial.decisiones[campo];
@@ -297,12 +299,13 @@ export default function RadarDigitalIT1() {
     setTrabajos((prev) => {
       // Un borrador de otra identidad (ocupante anterior) nunca se usa como base del nuevo.
       const huella = huellas.get(id);
-      const base = prev[id] && (!prev[id].huella || !huella || prev[id].huella === huella) ? prev[id] : trabajoVacio();
+      // Lo antiguo (sin huella o superado por una rectificación) se guarda en «porReconfirmar», nunca se adopta solo.
+      const base = borradorAplicable(prev[id], huella, oficiales.get(id)?.revision?.rectificaciones) ?? trabajoVacio();
       const siguiente = { ...prev, [id]: { ...cambio(base), actualizado: new Date().toISOString(), ...(huella ? { huella } : {}) } };
       if (campana) setErrorGuardado(!guardarTrabajos(campana.id, siguiente));
       return siguiente;
     });
-  }, [campana, huellas]);
+  }, [campana, huellas, oficiales]);
 
   /** `webs`: web conocida por negocio (p. ej. recién pegada) para analizarla aunque el estado aún no la refleje. */
   const investigar = async (lista: NegocioPiloto[], webs: Record<string, string> = {}) => {
@@ -457,6 +460,39 @@ export default function RadarDigitalIT1() {
     setSeleccionId(visibles[j].n.id);
   };
 
+  /** Por qué quedan decisiones sin guardar oficialmente después de guardar `guardadas` (vacío si no queda nada). */
+  const motivoSinGuardar = (decisiones: TrabajoRadar['decisiones'], guardadas: object = {}): string => {
+    const sinGuardar = Object.keys(decisionesDigitalValidas(decisiones)).filter((k) => !(k in oficialesActual) && !(k in guardadas)).length;
+    const reconfirmar = Object.keys(actual?.t.porReconfirmar ?? {}).filter((k) => !(k in oficialesActual) && !(k in decisiones)).length;
+    if (sinGuardar) return !permisoDigital
+      ? `${sinGuardar} decisiones sin guardar en el censo: el servidor no autoriza el guardado oficial.`
+      : `${sinGuardar} decisiones no se pueden guardar todavía en el censo (p. ej. «sí sin enlace» antes de la migración 0019).`;
+    if (reconfirmar) return `${reconfirmar} decisiones anteriores están por reconfirmar para este negocio.`;
+    return '';
+  };
+  /** Revisión LOCAL explícita: queda solo en este navegador, nunca en el censo. */
+  const revisarEnLocal = () => {
+    if (!actual || guardandoDigital || guardadoEnCurso.current) return;
+    const { n, t } = actual;
+    actualizar(n.id, (x) => ({ ...x, estado: 'revisado' }));
+    setDeshacer({ id: n.id, previo: t, texto: `${n.nombre}: revisado solo en este navegador (no guardado en el censo).` });
+    setMensaje('');
+    const sig = siguientePendiente(n.id);
+    if (sig) setSeleccionId(sig);
+  };
+  /** Omitir: pasa al siguiente sin cambiar nada; el negocio sigue pendiente. */
+  const omitir = () => {
+    if (!actual || guardandoDigital) return;
+    setMensaje(`${actual.n.nombre}: omitido, sigue pendiente.`);
+    const sig = siguientePendiente(actual.n.id);
+    if (sig) setSeleccionId(sig);
+  };
+  /** Pasa lo conservado sin verificar a decisiones de ESTE negocio (acción humana explícita). */
+  const reconfirmar = () => {
+    if (!actual || guardandoDigital) return;
+    actualizar(actual.n.id, (t) => reconfirmarBorrador(t, new Date().toISOString(), actual.oficial?.rectificaciones));
+    setMensaje(`${actual.n.nombre}: decisiones anteriores reconfirmadas para este negocio. Revísalas y guarda en el censo.`);
+  };
   /**
    * Enter: confirma SOLO lo «probablemente relacionado». Si quedan coincidencias por comprobar, se queda
    * en el negocio (nunca se dan por revisadas sin decidir). Si no, con el servidor real GUARDA en el censo
@@ -478,11 +514,20 @@ export default function RadarDigitalIT1() {
       setMensaje(`Quedan ${porComprobar} coincidencias por comprobar: pulsa su número para aceptarlas o «No es» para descartarlas.`);
       return;
     }
-    const aGuardar = permisoDigital && fuente?.aplicarRevisionDigitalReal ? pendientesDe(decisiones, oficialesActual) : {};
+    const real = !!fuente?.aplicarRevisionDigitalReal;
+    const aGuardar = permisoDigital && real ? pendientesDe(decisiones, oficialesActual) : {};
     if (Object.keys(aGuardar).length) {
       // Primero el borrador (nada se pierde si el servidor falla); después el censo.
       actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
       if (!await guardarOficial(aGuardar)) return;
+    }
+    // Con el censo real, nunca se da por revisado ni se avanza dejando decisiones sin guardar oficialmente
+    // (sin permiso, o «sí sin enlace» antes de la 0019) ni decisiones antiguas por reconfirmar.
+    const bloqueo = real ? motivoSinGuardar(decisiones, aGuardar) : '';
+    if (bloqueo) {
+      if (!Object.keys(aGuardar).length && nuevas) actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
+      setMensaje(`${bloqueo} No se avanza. Usa «Revisar en local y siguiente» para dejarlo solo en este navegador, u «Omitir».`);
+      return;
     }
     actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'revisado' }));
     // Lo ya guardado en el censo no se puede deshacer localmente (se rectifica).
@@ -669,8 +714,13 @@ export default function RadarDigitalIT1() {
   const completos = filas.filter((f) => digitalRegistroCompleta(f.oficial)).length;
   const parciales = filas.filter((f) => f.oficial && !digitalRegistroCompleta(f.oficial) && Object.keys(f.oficial.decisiones).length).length;
   const servidorReal = !!fuente?.aplicarRevisionDigitalReal;
-  const guardaAlAvanzar = !!actual && permisoDigital && servidorReal
-    && Object.keys(pendientesDe(confirmarRelacionadas(actual.r, actual.t, ''), oficialesActual)).length > 0;
+  const decisionesAlAvanzar = actual ? confirmarRelacionadas(actual.r, actual.t, '') : {};
+  const guardablesAlAvanzar = actual && permisoDigital && servidorReal ? pendientesDe(decisionesAlAvanzar, oficialesActual) : {};
+  const guardaAlAvanzar = Object.keys(guardablesAlAvanzar).length > 0;
+  /** Lo que impediría avanzar con el censo real (decisiones sin guardar o por reconfirmar). */
+  const bloqueoAvance = actual && servidorReal ? motivoSinGuardar(decisionesAlAvanzar, guardablesAlAvanzar) : '';
+  const porReconfirmarActual = (Object.entries(actual?.t.porReconfirmar ?? {}) as [CampoRadar, { valor: 'si' | 'no'; url?: string }][])
+    .filter(([k]) => !oficialesActual[k] && !actual?.t.decisiones[k]);
   const conOvertureDatos = filas.filter((f) => !!f.r?.overture).length;
   const categoriasOverture = filas.filter((f) => !!f.r?.categoria?.id).length;
   const conWeb = filas.filter((f) => f.r?.evidencias.some((e) => e.campo === 'web')).length;
@@ -906,13 +956,28 @@ export default function RadarDigitalIT1() {
             onClick={() => void guardarOficial()}><ShieldCheck size={15}/>{guardandoDigital ? 'Guardando…' : 'Guardar en censo'}</button>
           {!permisoDigital && <small>El servidor todavía no autoriza esta escritura.</small>}
         </div>}
+        {porReconfirmarActual.length > 0 && <div className="radar-categoria" role="group" aria-label="Decisiones por reconfirmar">
+          <span>{porReconfirmarActual.length} decisiones anteriores conservadas sin confirmar para este negocio (borrador antiguo sin
+            comprobación de identidad o anterior a una rectificación oficial): {porReconfirmarActual.map(([k, d]) =>
+              `${CAMPOS_RADAR.find((c) => c.clave === k)?.etiqueta} ${d.valor === 'si' ? 'Sí' : 'No'}${d.url ? ` (${d.url})` : ''}`).join(' · ')}.
+            No se guardan en el censo hasta que las reconfirmes.</span>
+          <button type="button" className="btn s" disabled={guardandoDigital} onClick={reconfirmar}>Reconfirmar para este negocio</button>
+        </div>}
+        {bloqueoAvance && <p className="radar-falta" role="note">{bloqueoAvance}</p>}
         <div className="radar-pie">
           <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar()}>
             <CheckCircle2 size={16}/>{porComprobar
               ? (relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas · quedan ${porComprobar} por comprobar` : `Quedan ${porComprobar} por comprobar`)
+              : guardaAlAvanzar && bloqueoAvance ? 'Guardar en censo lo posible (no avanza)'
               : guardaAlAvanzar ? (relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir}, guardar en censo y siguiente` : 'Guardar en censo y siguiente')
-              : relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas y siguiente` : 'Marcar revisado y siguiente'} <kbd>Enter</kbd>
+              : bloqueoAvance ? 'Sin guardar en el censo: no avanza'
+              : relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas y siguiente`
+              : servidorReal ? 'Marcar revisado y siguiente (nada nuevo que guardar)' : 'Marcar revisado y siguiente'} <kbd>Enter</kbd>
           </button>
+          {servidorReal && (guardaAlAvanzar || !!bloqueoAvance) && <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital} onClick={revisarEnLocal}
+            title="Marca el negocio como revisado solo en este navegador; no guarda nada en el censo">Revisar en local y siguiente</button>}
+          <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital} onClick={omitir}
+            title="Pasa al siguiente sin cambiar nada; este negocio sigue pendiente">Omitir</button>
           {actual.t.estado === 'revisado' && <button type="button" className="btn s" onClick={() => actualizar(actual.n.id, (t) => ({ ...t, estado: 'pendiente' }))}>Reabrir</button>}
           {deshacer && <button type="button" className="btn s" onClick={deshacerUltimo}><Undo2 size={14}/> Deshacer <kbd>Z</kbd></button>}
           <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · {puedeSinEnlace && <><kbd>Mayús</kbd>+<kbd>1</kbd>–<kbd>6</kbd> sí sin enlace · </>}<kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>

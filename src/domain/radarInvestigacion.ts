@@ -574,6 +574,11 @@ export interface TrabajoRadar {
   /** Huella (nombre, calle y número) del negocio al que pertenece el borrador. Si el registro cambia
    * de ocupante o se corrige su identidad, el borrador anterior no se aplica al nuevo. */
   huella?: string;
+  /**
+   * Decisiones conservadas que NO se pueden oficializar sin que una persona las reconfirme:
+   * borradores anteriores a la huella de identidad o anteriores a una rectificación oficial del campo.
+   */
+  porReconfirmar?: Partial<Record<CampoRadar, DecisionRadar>>;
 }
 export type TrabajosRadar = Record<string, TrabajoRadar>;
 export const trabajoVacio = (): TrabajoRadar => ({ decisiones: {}, descartadas: [], manuales: {}, estado: 'pendiente', actualizado: '' });
@@ -724,20 +729,29 @@ export function urlCampo(campo: CampoRadar, url: unknown): string | null {
     ? perfilDesdeValor(campo, url) : webSegura(url);
 }
 
-function trabajoValido(dato: unknown): TrabajoRadar | null {
-  if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return null;
-  const d = dato as Partial<TrabajoRadar>;
-  const t = trabajoVacio();
-  for (const [campo, dec] of Object.entries(d.decisiones ?? {})) {
+function decisionesValidas(dato: unknown): Partial<Record<CampoRadar, DecisionRadar>> {
+  const res: Partial<Record<CampoRadar, DecisionRadar>> = {};
+  if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return res;
+  for (const [campo, dec] of Object.entries(dato)) {
     if (!esCampo(campo) || !dec || typeof dec !== 'object') continue;
     const x = dec as DecisionRadar;
     if (x.valor !== 'si' && x.valor !== 'no') continue;
     const url = x.url === undefined ? undefined : urlCampo(campo, x.url);
     if (x.url !== undefined && !url) continue;
     const busqueda = x.tipo === 'busqueda' && campo === 'googleBusiness' && !!url?.startsWith('https://www.google.com/maps/search/');
-    t.decisiones[campo] = { valor: x.valor, ...(url ? { url } : {}), ...(busqueda ? { tipo: 'busqueda' as const } : {}),
+    res[campo] = { valor: x.valor, ...(url ? { url } : {}), ...(busqueda ? { tipo: 'busqueda' as const } : {}),
       fecha: fechaValida(x.fecha) ? x.fecha : '', ...(x.manual ? { manual: true } : {}) };
   }
+  return res;
+}
+
+function trabajoValido(dato: unknown): TrabajoRadar | null {
+  if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return null;
+  const d = dato as Partial<TrabajoRadar>;
+  const t = trabajoVacio();
+  t.decisiones = decisionesValidas(d.decisiones);
+  const reconfirmar = decisionesValidas(d.porReconfirmar);
+  if (Object.keys(reconfirmar).length) t.porReconfirmar = reconfirmar;
   if (Array.isArray(d.descartadas)) {
     t.descartadas = d.descartadas.filter((k): k is string => typeof k === 'string' && k.length < 600
       && esCampo(k.split('|')[0])).slice(0, 200);
@@ -756,10 +770,62 @@ function trabajoValido(dato: unknown): TrabajoRadar | null {
   return t;
 }
 
-/** Borrador aplicable a este negocio: sin huella (anterior a esta comprobación) o con la misma identidad. */
-export function trabajoDe(trabajos: TrabajosRadar, n: NegocioPiloto): TrabajoRadar | undefined {
-  const t = trabajos[n.id];
-  return t && (!t.huella || t.huella === huellaNegocio(n)) ? t : undefined;
+/** Rectificación oficial mínima (campo y fecha del servidor) para detectar borradores superados. */
+export interface RectificacionRadar { campo: string; fecha: string }
+const msFecha = (f: string | undefined) => (f && fechaValida(f) ? Date.parse(f) : 0);
+/** Última rectificación oficial de cada campo (ms). */
+function ultimaRectificacion(rects: readonly RectificacionRadar[] | undefined): Partial<Record<CampoRadar, number>> {
+  const res: Partial<Record<CampoRadar, number>> = {};
+  for (const r of rects ?? []) if (esCampo(r.campo)) res[r.campo] = Math.max(res[r.campo] ?? 0, msFecha(r.fecha) || 8.64e15 - 1);
+  return res;
+}
+
+/**
+ * Borrador que se puede usar para el negocio con esta huella, o `undefined` si pertenece a otro ocupante.
+ * - Sin huella (anterior a la comprobación de identidad): sus decisiones se CONSERVAN en `porReconfirmar`
+ *   y no se pueden oficializar hasta que una persona las reconfirme para este negocio.
+ * - Decisiones con fecha igual o anterior a una rectificación oficial de ese campo (p. ej. un borrador de otro
+ *   navegador o una copia importada): también pasan a `porReconfirmar`; nunca reaparecen por sí solas.
+ * Es una función pura: no modifica el borrador guardado.
+ */
+export function borradorAplicable(t: TrabajoRadar | undefined, huella: string | undefined,
+  rects?: readonly RectificacionRadar[]): TrabajoRadar | undefined {
+  if (!t) return undefined;
+  if (t.huella && huella && t.huella !== huella) return undefined;
+  const legado = !t.huella && !!huella;
+  const decisiones: TrabajoRadar['decisiones'] = {};
+  const porReconfirmar: TrabajoRadar['decisiones'] = { ...t.porReconfirmar };
+  const ultima = ultimaRectificacion(rects);
+  for (const [campo, d] of Object.entries(t.decisiones) as [CampoRadar, DecisionRadar][]) {
+    const superada = ultima[campo] !== undefined && msFecha(d.fecha) <= ultima[campo]!;
+    if (legado || superada) porReconfirmar[campo] = d; else decisiones[campo] = d;
+  }
+  const hay = Object.keys(porReconfirmar).length > 0;
+  const { porReconfirmar: _omitido, ...resto } = t;
+  return { ...resto, decisiones, ...(hay ? { porReconfirmar } : {}),
+    // Un «revisado» heredado sin comprobar identidad no cuenta como revisado.
+    estado: legado && hay ? 'pendiente' : t.estado };
+}
+
+/** Borrador aplicable a este negocio (misma identidad), con lo dudoso apartado en `porReconfirmar`. */
+export function trabajoDe(trabajos: TrabajosRadar, n: NegocioPiloto, rects?: readonly RectificacionRadar[]): TrabajoRadar | undefined {
+  return borradorAplicable(trabajos[n.id], huellaNegocio(n), rects);
+}
+
+/**
+ * Acción humana explícita: pasa lo conservado a decisiones del borrador (sin pisar decisiones actuales).
+ * La fecha nueva es posterior a la última rectificación, para que no vuelva a quedar superada.
+ */
+export function reconfirmarBorrador(t: TrabajoRadar, ahora: string, rects?: readonly RectificacionRadar[]): TrabajoRadar {
+  const ultima = ultimaRectificacion(rects);
+  const decisiones = { ...t.decisiones };
+  for (const [campo, d] of Object.entries(t.porReconfirmar ?? {}) as [CampoRadar, DecisionRadar][]) {
+    if (decisiones[campo]) continue;
+    const ms = Math.max(msFecha(ahora), (ultima[campo] ?? 0) + 1);
+    decisiones[campo] = { ...d, fecha: new Date(Math.min(ms, 8.64e15)).toISOString() };
+  }
+  const { porReconfirmar: _omitido, ...resto } = t;
+  return { ...resto, decisiones, estado: 'pendiente' };
 }
 export function trabajosDesdeTexto(raw: string | null): TrabajosRadar {
   if (!raw || raw.length > 1_000_000) return {};
@@ -896,22 +962,26 @@ export type OficialesRadar = Record<string, Partial<Record<CampoRadar, { valor: 
  * Lo guardado en el censo prevalece sobre el borrador local; la columna «Guardado en censo» lo distingue.
  * El borrador de otro ocupante (huella distinta) no se exporta.
  */
-export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar, oficiales: OficialesRadar = {}): string {
+export function csvRadar(negocios: NegocioPiloto[], trabajos: TrabajosRadar, oficiales: OficialesRadar = {},
+  rectificaciones: Record<string, readonly RectificacionRadar[]> = {}): string {
   const cab = ['Fila', 'Nombre', 'Dirección', 'Investigación', 'Guardado en censo',
     ...CAMPOS_RADAR.flatMap((c) => [`${c.etiqueta} · Excel`, `${c.etiqueta} · Radar`, `${c.etiqueta} · Evidencia`]),
     'Categoría propuesta · Radar'];
   const sn = (v: string) => v.trim() === '1' ? 'Sí' : v.trim() === '0' ? 'No' : '';
   const filas = negocios.map((n) => {
-    const t = trabajoDe(trabajos, n) ?? trabajoVacio();
+    const t = trabajoDe(trabajos, n, rectificaciones[n.id]) ?? trabajoVacio();
     const of = oficiales[n.id] ?? {};
     const guardados = CAMPOS_RADAR.filter((c) => of[c.clave]).length;
     return [String(n.fila), n.nombre, `${n.direccion}, ${n.numero}`, t.estado === 'revisado' ? 'Revisada' : 'Pendiente',
       guardados ? `${guardados}/6` : 'Sin guardar',
       ...CAMPOS_RADAR.flatMap((c) => {
-        const d = of[c.clave] ?? t.decisiones[c.clave];
+        // Lo conservado sin reconfirmar se exporta como tal: nunca como decisión vigente.
+        const reconfirmar = !of[c.clave] && !t.decisiones[c.clave] ? t.porReconfirmar?.[c.clave] : undefined;
+        const d = of[c.clave] ?? t.decisiones[c.clave] ?? reconfirmar;
         const evidencia = !d || d.valor === 'no' ? '' : !d.url ? '(sin enlace)'
           : d.tipo === 'busqueda' ? `Búsqueda en Maps: ${d.url}` : d.url;
-        return [sn(n.datosExcel[c.clave]), d ? (d.valor === 'si' ? 'Sí' : 'No') : 'Sin comprobar', evidencia];
+        const valor = d ? (d.valor === 'si' ? 'Sí' : 'No') : 'Sin comprobar';
+        return [sn(n.datosExcel[c.clave]), reconfirmar ? `Por reconfirmar (${valor})` : valor, evidencia];
       }),
       t.categoria?.valor === 'si' ? t.categoria.etiqueta : ''];
   });

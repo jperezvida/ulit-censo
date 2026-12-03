@@ -99,7 +99,8 @@ function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegi
   const etiquetas = { web:'Web confirmada', googleBusiness:'Ficha Google confirmada', instagram:'Instagram confirmado', facebook:'Facebook confirmado', twitter:'X confirmado', ventaOnline:'Venta online confirmada' } as const;
   for (const campo of Object.keys(etiquetas) as CampoDigitalRegistro[]) {
     const d = digitales[campo];
-    salida['ULIT · ' + etiquetas[campo]] = textoDecisionDigital(d);
+    // Pendiente ≠ «No tiene» ≠ no aplica (local vacío): nunca una celda vacía ambigua.
+    salida['ULIT · ' + etiquetas[campo]] = f.estado !== 'ocupado' ? 'No aplica' : d ? textoDecisionDigital(d) : 'Pendiente de comprobar';
   }
   return salida;
 }

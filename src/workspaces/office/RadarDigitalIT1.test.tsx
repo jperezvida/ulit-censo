@@ -540,19 +540,111 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
     await waitFor(()=>expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{googleBusiness:{valor:'si',url,tipo:'busqueda'}}));
   });
 
-  it('un borrador de otro ocupante (otra huella) no se aplica ni se reutiliza; uno sin huella sí',()=>{
+  it('un borrador de otro ocupante (otra huella) no se aplica; uno antiguo sin huella se conserva y exige reconfirmar',()=>{
     localStorage.setItem('ulit-censo-radar-trabajo-v2:c26',JSON.stringify({
       reg1:{decisiones:{web:{valor:'no',fecha:''}},descartadas:[],manuales:{},estado:'revisado',actualizado:'2026-11-01T00:00:00Z',huella:'otro negocio|calle|9'},
-      reg2:{decisiones:{web:{valor:'no',fecha:''}},descartadas:[],manuales:{},estado:'pendiente',actualizado:'2026-11-01T00:00:00Z'},
+      reg2:{decisiones:{web:{valor:'no',fecha:''}},descartadas:[],manuales:{},estado:'revisado',actualizado:'2026-11-01T00:00:00Z'},
     }));
     render(<Pantalla/>);
+    // Ni el de otro ocupante ni el antiguo cuentan como revisados.
     expect(screen.getByRole('button',{name:/^0 Revisados/})).toBeInTheDocument();
     expect(filaCampo(1)).not.toHaveTextContent('Confirmado por ti');
     fireEvent.click(within(filaCampo(2)).getByRole('button',{name:'Ficha de Google: comprobado que no tiene'}));
     expect(trabajo().reg1.decisiones).toEqual({googleBusiness:expect.objectContaining({valor:'no'})});
     expect(trabajo().reg1.huella).toBe(huellaNegocio(identidad(1)));
     fireEvent.click(fila(2));
+    expect(filaCampo(1)).not.toHaveTextContent('Confirmado por ti');
+    const caja=screen.getByRole('group',{name:'Decisiones por reconfirmar'});
+    expect(caja).toHaveTextContent('Web oficial No');
+    // Otra acción en el negocio no lo adopta en silencio: sigue conservado aparte.
+    fireEvent.click(within(filaCampo(2)).getByRole('button',{name:'Ficha de Google: comprobado que no tiene'}));
+    expect(trabajo().reg2.decisiones.web).toBeUndefined();
+    expect(trabajo().reg2.porReconfirmar.web.valor).toBe('no');
+    expect(trabajo().reg2.huella).toBe(huellaNegocio(identidad(2)));
+    fireEvent.click(within(caja).getByRole('button',{name:'Reconfirmar para este negocio'}));
     expect(filaCampo(1)).toHaveTextContent('Confirmado por ti: No tiene');
+    expect(trabajo().reg2.porReconfirmar).toBeUndefined();
+    expect(screen.queryByRole('group',{name:'Decisiones por reconfirmar'})).not.toBeInTheDocument();
+  });
+
+  it('con el censo real, un borrador antiguo no se oficializa con Enter: no guarda ni avanza hasta reconfirmar',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    localStorage.setItem('ulit-censo-radar-trabajo-v2:c26',JSON.stringify({
+      reg1:{decisiones:{web:{valor:'no',fecha:'2026-10-01T00:00:00Z'}},descartadas:[],manuales:{},estado:'pendiente',actualizado:'2026-10-01T00:00:00Z'},
+    }));
+    render(<Real/>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    expect(within(foco()).getByRole('button',{name:/Sin guardar en el censo: no avanza/})).toBeInTheDocument();
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(screen.getByText(/por reconfirmar para este negocio\. No se avanza/)).toBeInTheDocument());
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Reconfirmar para este negocio'}));
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce({registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}})});
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{web:{valor:'no'}}));
+    await waitFor(()=>expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument());
+  });
+
+  it('una decisión retirada por rectificación no reaparece desde el borrador de otro navegador',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    // En el censo: la web se retiró el 2/12 (vuelve a pendiente); instagram sigue guardado.
+    db.revisionesDigitalRegistros={reg1:revision(1,{instagram:{valor:'no'}},{rectificaciones:[
+      {campo:'web',anterior:{valor:'si',url:'https://a-ficticia.es/'},nueva:null,motivo:'Era de un homónimo',porId:'revisor',fecha:'2026-12-02T12:00:00Z'}]})};
+    // Borrador de otro navegador (o copia importada) anterior a la retirada.
+    localStorage.setItem('ulit-censo-radar-trabajo-v2:c26',JSON.stringify({
+      reg1:{decisiones:{web:{valor:'si',url:'https://a-ficticia.es/',fecha:'2026-12-01T09:00:00Z'}},descartadas:[],manuales:{},
+        estado:'pendiente',actualizado:'2026-12-01T09:00:00Z',huella:huellaNegocio(identidad(1))},
+    }));
+    render(<Real/>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    expect(filaCampo(1)).not.toHaveTextContent('Confirmado por ti');
+    expect(screen.getByRole('group',{name:'Decisiones por reconfirmar'})).toHaveTextContent('Web oficial Sí (https://a-ficticia.es/)');
+    expect(screen.getByRole('button',{name:'Guardar en censo'})).toBeDisabled();
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(screen.getByText(/No se avanza/)).toBeInTheDocument());
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
+  });
+
+  it('sin permiso del servidor, Enter no avanza con decisiones sin guardar; «Revisar en local» y «Omitir» son explícitos',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({habilitada:false,sinEnlace:false,busquedaMaps:false,rectificar:false});
+    render(<Real/>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toBeInTheDocument());
+    fireEvent.click(within(filaCampo(1)).getByRole('button',{name:'Web oficial: comprobado que no tiene'}));
+    expect(within(foco()).getByRole('button',{name:/Sin guardar en el censo: no avanza/})).toBeInTheDocument();
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(screen.getByText(/el servidor no autoriza el guardado oficial\. No se avanza/)).toBeInTheDocument());
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    expect(trabajo().reg1.estado).toBe('pendiente');
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
+    // Omitir: pasa al siguiente sin tocar nada.
+    fireEvent.click(screen.getByRole('button',{name:'Omitir'}));
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument();
+    expect(trabajo().reg2).toBeUndefined();
+    fireEvent.click(fila(1));
+    // Revisar en local: decisión explícita, queda solo en este navegador.
+    fireEvent.click(screen.getByRole('button',{name:'Revisar en local y siguiente'}));
+    expect(trabajo().reg1).toMatchObject({estado:'revisado',decisiones:{web:{valor:'no'}}});
+    expect(screen.getByText(/revisado solo en este navegador \(no guardado en el censo\)/)).toBeInTheDocument();
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
+  });
+
+  it('con la 0018, un «sí sin enlace» del borrador no se pierde ni se da por guardado: Enter guarda lo posible y no avanza',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({habilitada:true,sinEnlace:false,busquedaMaps:false,rectificar:false});
+    localStorage.setItem('ulit-censo-radar-trabajo-v2:c26',JSON.stringify({
+      reg1:{decisiones:{facebook:{valor:'si',fecha:'2026-12-03T09:00:00Z'},web:{valor:'no',fecha:'2026-12-03T09:00:00Z'}},descartadas:[],manuales:{},
+        estado:'pendiente',actualizado:'2026-12-03T09:00:00Z',huella:huellaNegocio(identidad(1))},
+    }));
+    const aplicar=vi.fn();
+    render(<Real aplicar={aplicar}/>);
+    await waitFor(()=>expect(within(foco()).getByRole('button',{name:/Guardar en censo lo posible \(no avanza\)/})).toBeInTheDocument());
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce({registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}})});
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{web:{valor:'no'}}));
+    await waitFor(()=>expect(screen.getByText(/«sí sin enlace» antes de la migración 0019\)\. No se avanza/)).toBeInTheDocument());
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    expect(trabajo().reg1.decisiones.facebook).toMatchObject({valor:'si'});
+    expect(trabajo().reg1.estado).toBe('pendiente');
   });
 
   it('rectificar una decisión oficial exige motivo, usa la RPC de rectificación y muestra el historial',async()=>{

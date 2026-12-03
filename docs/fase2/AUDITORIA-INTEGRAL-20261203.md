@@ -134,3 +134,67 @@ No se propone ningún tipo de scraping de Google, Instagram o Facebook: es frág
 2. **Fusionar la PR #50.** La fusión puede disparar el despliegue automático en Vercel. Revisa antes la vista previa.
 3. La rectificación y «Sí sin enlace» solo se pueden probar de punta a punta con la 0019 aplicada. Hoy están cubiertas por pruebas SQL y de interfaz sintéticas.
 4. Los borradores siguen siendo locales a cada navegador. Si se quiere sincronizarlos entre dispositivos, hará falta una colección nueva y otra migración.
+
+## 8. Cierre de versión (PR #50)
+
+Sin funcionalidades nuevas. Sin migraciones aplicadas. Sin fusiones.
+
+### Borradores antiguos sin huella de identidad
+
+- `trabajoDe()` ya no aplica un borrador sin huella como si fuera del negocio actual. Sus decisiones se **conservan** en `porReconfirmar`:
+  - No cuentan como decisión.
+  - No se oficializan con Enter ni con «Guardar en censo».
+  - Un «revisado» heredado vuelve a pendiente.
+- La ficha muestra «Decisiones por reconfirmar» con el valor y el enlace de cada una. El botón «Reconfirmar para este negocio» las pasa a decisiones de este negocio, sin pisar las actuales.
+- Cualquier otra acción sobre el negocio no las adopta en silencio: siguen guardadas aparte y ya quedan ligadas a la huella.
+- En el CSV del Radar se exportan como «Por reconfirmar (Sí/No)», nunca como decisión vigente.
+
+### Decisión retirada por rectificación
+
+- Una decisión del borrador con fecha igual o anterior a la última rectificación oficial de ese campo se aparta en `porReconfirmar`.
+- Esto cubre otro navegador, otro dispositivo o una copia importada. La decisión no reaparece, ni en pantalla ni en el guardado.
+- Una decisión tomada después de la rectificación sí vale.
+- Al reconfirmar, la fecha nueva siempre queda por delante de la rectificación, aunque el reloj del equipo vaya atrasado.
+
+### «Guardar en censo y siguiente»
+
+Con el censo real ya no avanza si quedan decisiones sin guardar oficialmente: sin permiso del servidor, «sí sin enlace» antes de la 0019 o decisiones por reconfirmar. Guarda lo que pueda, explica el motivo y se queda en el negocio. Hay tres acciones distintas:
+
+| Acción | Qué hace |
+|---|---|
+| **Guardar en censo y siguiente** (Enter) | Guarda en el censo oficial. Solo avanza si el servidor lo confirma y no queda nada sin guardar. |
+| **Revisar en local y siguiente** | Marca el negocio como revisado solo en este navegador. No guarda nada en el censo. |
+| **Omitir** | Pasa al siguiente sin cambiar nada. El negocio sigue pendiente. |
+
+### Prueba de franquicias inestable
+
+- **Causa:** una carrera real con la cola de guardado.
+  - Al rechazar con Supr, el negocio pasa al paso 2 antes de que el servidor confirme.
+  - Mientras está «Por guardar en el servidor», sus botones están desactivados y Supr se ignora, lo cual es correcto.
+  - Con la suite en paralelo, la prueba pulsaba Supr antes de esa confirmación.
+- **Arreglo:** sin ampliar tiempos de espera. La prueba retiene la confirmación del servidor y comprueba las dos fases de forma determinista: primero que se ignora mientras está en cola, después que funciona tras la confirmación.
+
+### Exportación oficial
+
+- Los campos digitales pendientes se exportan como «Pendiente de comprobar» y los locales vacíos como «No aplica». Antes quedaba una celda vacía, ambigua.
+- Probado con datos sintéticos:
+  - «Sí (sin enlace)».
+  - Búsqueda de Maps confirmada.
+  - Valor rectificado: se exporta el vigente y el anterior no aparece.
+  - Decisión retirada: vuelve a pendiente, conserva el valor del Excel y no se convierte en «No».
+  - Campos nunca revisados.
+  - El CSV neutraliza fórmulas.
+- El rastro de rectificaciones (anterior, motivo, quién y cuándo) está en el censo y en el historial inmutable. **No** se exporta como columna, para no añadir funcionalidad en este cierre.
+
+### Pila de PR #46–#50 para la integración
+
+- Estado actual:
+  - La pila es lineal: `main` ← #46 ← #47 ← #48 ← #49 ← #50.
+  - Cada rama contiene la anterior y `main` no tiene commits nuevos.
+  - GitHub las marca todas como fusionables y sin conflictos.
+- Solo #46 apunta a `main`: es la única con CI automático de aplicación completa, y está en verde. La comprobación equivalente (tsc, todas las pruebas y build) se ha ejecutado en local sobre la cabeza de #50.
+- **Integración recomendada:** cambia la base de #50 a `main` y fusiónala una sola vez. Así habrá un único despliegue automático en Vercel. Después, cierra #46–#49 como incluidas.
+  - **Alternativa:** fusiona en cascada de #50 a #46. Solo el último paso, #46 en `main`, despliega.
+- Antes de fusionar:
+  - Revisa la vista previa.
+  - Decide si aplicar la 0019. No es necesaria para fusionar: la app funciona con la 0018.

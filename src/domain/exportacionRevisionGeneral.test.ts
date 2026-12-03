@@ -168,7 +168,7 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     expect(f['ULIT · Instagram confirmado']).toBe('No tiene');
     // Pendientes: el valor del Excel se mantiene y nunca se convierte en «No».
     expect(f[cab('facebook')]).toBe('1');
-    expect(f['ULIT · Facebook confirmado']).toBe('');
+    expect(f['ULIT · Facebook confirmado']).toBe('Pendiente de comprobar');
     expect(f['ULIT · Revisión digital (6 campos)']).toBe('2 de 6 confirmados');
     expect(f[cab('franquicia')]).toBe('1');
     expect(f[cab('actividad')]).toBe('Panadería');
@@ -178,5 +178,47 @@ describe('Exportación 2026 · actividad específica en texto libre', () => {
     const g = exportarRevisionGeneral(db, 'c26', 'it2').filas[0];
     expect(g[cab('web')]).toBe('0');
     expect(g['ULIT · Revisión digital (6 campos)']).toBe('0 de 6 confirmados');
+  });
+
+  it('revisión digital oficial: «sí sin enlace», búsqueda de Maps, rectificación, retirada y pendientes', () => {
+    const db = escenario();
+    const cab = (clave: string) => PERFIL_ITINERARIO_28.columnas.find((c) => c.clave === clave)!.cabecera;
+    Object.assign(db.registros.r2.datos, { [cab('web')]: '0', [cab('facebook')]: '1', [cab('twitter')]: '1', [cab('googleBusiness')]: '0' });
+    const maps = 'https://www.google.com/maps/search/?api=1&query=Panader%C3%ADa%20Calle%20Mayor%209';
+    db.revisionesDigitalRegistros = { r2: { id: 'r2', registroId: 'r2', campanaId: 'c26',
+      identidad: { nombre: 'Panadería', direccion: 'Calle Mayor', numero: '9' },
+      decisiones: {
+        instagram: { valor: 'si' },                                  // sí sin enlace
+        googleBusiness: { valor: 'si', url: maps, tipo: 'busqueda' }, // búsqueda confirmada
+        web: { valor: 'no' },                                        // rectificada: era Sí con enlace
+      },
+      rectificaciones: [
+        { campo: 'web', anterior: { valor: 'si', url: 'https://otra-ficticia.es/' }, nueva: { valor: 'no' }, motivo: 'Homónimo', porId: 'responsable', fecha: '2026-12-02T10:00:00Z' },
+        { campo: 'facebook', anterior: { valor: 'no' }, nueva: null, motivo: 'Marcado por error', porId: 'responsable', fecha: '2026-12-02T11:00:00Z' },
+      ],
+      porId: 'responsable', fecha: '2026-12-02T11:00:00Z' } };
+    const salida = exportarRevisionGeneral(db, 'c26');
+    const f = salida.filas.find((x) => x['ULIT · Registro origen'] === 'r2')!;
+    expect(f['ULIT · Instagram confirmado']).toBe('Sí (sin enlace)');
+    expect(f[cab('instagram')]).toBe('1');
+    expect(f['ULIT · Ficha Google confirmada']).toBe(`Sí · búsqueda en Maps confirmada: ${maps}`);
+    expect(f[cab('googleBusiness')]).toBe('1');
+    // Rectificada: se exporta el valor vigente, no el anterior.
+    expect(f['ULIT · Web confirmada']).toBe('No tiene');
+    expect(f[cab('web')]).toBe('0');
+    expect(JSON.stringify(f)).not.toContain('otra-ficticia.es');
+    // Retirada: vuelve a pendiente; conserva el Excel y nunca se convierte en «No».
+    expect(f['ULIT · Facebook confirmado']).toBe('Pendiente de comprobar');
+    expect(f[cab('facebook')]).toBe('1');
+    // Nunca revisada: pendiente, con el Excel intacto.
+    expect(f['ULIT · X confirmado']).toBe('Pendiente de comprobar');
+    expect(f[cab('twitter')]).toBe('1');
+    expect(f['ULIT · Revisión digital (6 campos)']).toBe('3 de 6 confirmados');
+    expect(f['ULIT · Campos corregidos']).toContain(cab('instagram'));
+    // Local vacío: no aplica (distinto de pendiente).
+    const vacio = salida.filas.find((x) => x['ULIT · Registro origen'] === 'r1')!;
+    expect(vacio['ULIT · Web confirmada']).toBe('No aplica');
+    // El CSV mantiene las búsquedas como texto, sin convertirlas en fórmula.
+    expect(csvRevisionGeneral(salida)).toContain(`Sí · búsqueda en Maps confirmada: ${maps}`);
   });
 });
