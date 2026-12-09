@@ -175,3 +175,29 @@ details.radar-fuentes > summary { cursor: pointer; }
 @media (max-width: 640px) {
   .radar-metricas { grid-row: 4; }
 }
+
+/* Revisión rápida: los mismos campos y evidencias en una ficha táctil, sin duplicar formularios. */
+.radar-foco .radar-modos { margin-top: 12px; }
+.radar-rapido-progreso { display: grid; gap: 8px; margin: 14px 0 0; font-size: 13px; }
+.radar-rapido-progreso > span, .radar-rapido-progreso > p { color: var(--tinta-3); margin: 0; }
+.radar-rapido-pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.radar-rapido-pasos .btn { min-height: 44px; white-space: normal; text-align: left; }
+.radar-rapido-pasos .btn[aria-current="step"] { border-color: var(--azul); background: var(--azul-suave); color: var(--navy); font-weight: 700; }
+.radar-campos-rapido .radar-campo { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "n x" "p p" "d d" "m m"; padding: 18px 4px; gap: 12px; }
+.radar-campos-rapido .radar-campo-nombre { grid-area: n; font-size: 20px; }
+.radar-campos-rapido .radar-excel { grid-area: x; }
+.radar-campos-rapido .radar-excel::before { content: 'Excel: '; color: var(--tinta-3); }
+.radar-campos-rapido .radar-propuesta { grid-area: p; font-size: 14px; }
+.radar-campos-rapido .radar-decision { grid-area: d; justify-content: flex-start; }
+.radar-campos-rapido .radar-metricas { grid-area: m; }
+.radar-campos-rapido .radar-decision .btn, .radar-campos-rapido .radar-metrica .btn, .radar-rapido-nav .btn { min-height: 48px; padding: 10px 16px; }
+.radar-campos-rapido .radar-metrica input, .radar-campos-rapido .radar-metrica select { min-height: 44px; }
+.radar-rapido-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.radar-rapido-nav .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.radar-rapido-nav .btn.primario { margin-left: auto; }
+.radar-rapido-nav small { flex-basis: 100%; color: var(--tinta-3); }
+@media (max-width: 640px) {
+  .radar-rapido-pasos { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .radar-campos-rapido .radar-decision .btn { flex: 1 1 130px; justify-content: center; }
+  .radar-rapido-nav .btn { flex: 1 1 110px; white-space: normal; }
+}
