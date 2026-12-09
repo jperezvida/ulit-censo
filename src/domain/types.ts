@@ -453,11 +453,16 @@ export interface DecisionDigitalRegistro {
   /** «busqueda»: búsqueda pública de Google Maps confirmada a mano, no un enlace directo a la ficha. */
   tipo?: 'busqueda';
 }
+export type CampoMetricaDigital = 'numResenas' | 'respondeResenas' | 'seguidoresInstagram' | 'seguidoresFacebook' | 'seguidoresTwitter';
+export type DecisionMetricaDigital = { valor: number; aproximado?: true } | { valor: 'si' | 'no' | 'sin-info' };
+export type DecisionesMetricasDigitales = Partial<Record<CampoMetricaDigital, DecisionMetricaDigital>>;
+export type DecisionesOficialesDigitales = Partial<Record<CampoDigitalRegistro, DecisionDigitalRegistro>> & DecisionesMetricasDigitales;
+
 export interface RectificacionDigitalRegistro {
-  campo: CampoDigitalRegistro;
-  anterior: DecisionDigitalRegistro;
+  campo: CampoDigitalRegistro | CampoMetricaDigital;
+  anterior: DecisionDigitalRegistro | DecisionMetricaDigital;
   /** null: decisión retirada (vuelve a pendiente; nunca se convierte en «no»). */
-  nueva: DecisionDigitalRegistro | null;
+  nueva: DecisionDigitalRegistro | DecisionMetricaDigital | null;
   motivo: string;
   porId: Id;
   fecha: string;
@@ -467,7 +472,7 @@ export interface RevisionDigitalRegistro {
   registroId: Id;
   campanaId: Id;
   identidad: { nombre: string; direccion: string; numero: string };
-  decisiones: Partial<Record<CampoDigitalRegistro, DecisionDigitalRegistro>>;
+  decisiones: DecisionesOficialesDigitales;
   porId: Id;
   fecha: string;
   /** Rastro de rectificaciones supervisadas (0019). */
