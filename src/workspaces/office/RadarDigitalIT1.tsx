@@ -38,6 +38,8 @@ const ORDEN_BANDEJA: BandejaRadar[] = ['intervencion', 'listo', 'sin-evidencias'
 const BUSQUEDA: Record<CampoRadar, 'web' | 'google' | 'instagram' | 'facebook' | 'twitter'> = {
   web: 'web', googleBusiness: 'google', instagram: 'instagram', facebook: 'facebook', twitter: 'twitter', ventaOnline: 'web',
 };
+// El recorrido guiado conserva la numeración histórica de los atajos.
+const PASOS_RAPIDOS: readonly CampoRadar[] = ['web', 'googleBusiness', 'ventaOnline', 'instagram', 'facebook', 'twitter'];
 const TECLA_BUSQUEDA: Record<string, 'web' | 'google' | 'instagram' | 'facebook'> = { w: 'web', g: 'google', i: 'instagram', f: 'facebook' };
 
 /** Solo enlaces HTTPS; el resto se muestra como texto. */
@@ -139,6 +141,8 @@ export default function RadarDigitalIT1() {
   const [trabajos, setTrabajos] = useState<TrabajosRadar>(() => campana ? leerTrabajos(campana.id) : {});
   const [resultados, setResultados] = useState<ResultadosAuto>(() => campana ? leerResultadosAuto(campana.id) : {});
   const [seleccionId, setSeleccionId] = useState<string | null>(null);
+  const [modoRapido, setModoRapido] = useState(false);
+  const [recorridoRapido, setRecorridoRapido] = useState<{ id: string; paso: number } | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const [progreso, setProgreso] = useState<{ hechos: number; total: number } | null>(null);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -167,6 +171,7 @@ export default function RadarDigitalIT1() {
   const zonaFoco = useRef<HTMLElement>(null);
   /** En pantallas estrechas la lista está encima: al elegir un negocio se lleva la vista a su ficha. */
   const elegir = (id: string) => {
+    if (guardadoEnCurso.current) return;
     setSeleccionId(id);
     if (window.matchMedia?.('(max-width: 980px)').matches) requestAnimationFrame(() => zonaFoco.current?.scrollIntoView?.({ block: 'start' }));
   };
@@ -204,8 +209,22 @@ export default function RadarDigitalIT1() {
   const visibles = useMemo(() => (filtro === 'todos'
     ? [...filas].sort((a, b) => ORDEN_BANDEJA.indexOf(a.bandeja) - ORDEN_BANDEJA.indexOf(b.bandeja) || a.i - b.i)
     : filas.filter((f) => f.bandeja === filtro)), [filas, filtro]);
-  const actual = visibles.find((f) => f.n.id === seleccionId) ?? visibles[0];
+  const actual = (modoRapido ? filas : visibles).find((f) => f.n.id === seleccionId) ?? visibles[0];
   const oficialesActual = actual?.oficial?.decisiones ?? {};
+  const huellaActual = actual ? huellaNegocio(actual.n) : undefined;
+  const pasoRapido = recorridoRapido && recorridoRapido.id === actual?.n.id ? recorridoRapido.paso : 0;
+  const campoRapido = PASOS_RAPIDOS[pasoRapido];
+  const resumenRapido = pasoRapido === PASOS_RAPIDOS.length;
+  useEffect(() => { setRecorridoRapido(null); setRectificando(null); }, [actual?.n.id, huellaActual]);
+  const irPasoRapido = (paso: number) => {
+    if (!actual || guardadoEnCurso.current) return;
+    setRecorridoRapido({ id: actual.n.id, paso: Math.max(0, Math.min(PASOS_RAPIDOS.length, paso)) });
+    setRectificando(null);
+  };
+  const avanzarPasoRapido = () => irPasoRapido(pasoRapido + 1);
+  const avanzarTrasSi = (campo: CampoRadar) => {
+    if (modoRapido && campo === campoRapido && !METRICAS_DIGITALES.some(c => padreMetrica(c) === campo)) avanzarPasoRapido();
+  };
   const filaActual = actual && oficiales.get(actual.n.id)?.fila;
   const entradasMetricas = actual?.t.metricas ?? {};
   const editarMetrica = (campo: CampoMetricaDigital, entrada: string) => {
@@ -510,7 +529,7 @@ export default function RadarDigitalIT1() {
     return resto.find((id) => filas.find((f) => f.n.id === id)?.bandeja !== 'revisado') ?? null;
   }, [visibles, filas]);
   const mover = (paso: number) => {
-    if (!actual || !visibles.length) return;
+    if (!actual || !visibles.length || guardadoEnCurso.current) return;
     const i = visibles.findIndex((f) => f.n.id === actual.n.id);
     const j = Math.min(visibles.length - 1, Math.max(0, (i < 0 ? 0 : i) + paso));
     setSeleccionId(visibles[j].n.id);
@@ -557,15 +576,15 @@ export default function RadarDigitalIT1() {
    * en el negocio (nunca se dan por revisadas sin decidir). Si no, con el servidor real GUARDA en el censo
    * lo decidido y, solo si el servidor lo confirma, marca revisado y avanza: un paso por establecimiento.
    */
-  const confirmarYAvanzar = async () => {
+  const confirmarYAvanzar = async (soloExplicitas = false) => {
     if (!actual || guardandoDigital || guardadoEnCurso.current) return;
     const { n, t, r } = actual;
-    const decisiones = confirmarRelacionadas(r, t, new Date().toISOString());
-    const categoria = !t.categoria && r?.categoria?.id && r.categoria.nivel !== 'dudosa'
+    const decisiones = soloExplicitas ? { ...t.decisiones } : confirmarRelacionadas(r, t, new Date().toISOString());
+    const categoria = !soloExplicitas && !t.categoria && r?.categoria?.id && r.categoria.nivel !== 'dudosa'
       ? { valor: 'si' as const, id: r.categoria.id, etiqueta: r.categoria.etiqueta, fecha: new Date().toISOString() } : t.categoria;
     const nuevas = Object.keys(decisiones).length - Object.keys(t.decisiones).length + (categoria !== t.categoria ? 1 : 0);
     const porComprobar = CAMPOS_RADAR.filter((c) => vistaCampo(c.clave, r?.evidencias ?? [], { ...t, decisiones }).estado === 'encontrado').length;
-    if (porComprobar) {
+    if (!soloExplicitas && porComprobar) {
       if (nuevas) {
         actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: 'pendiente' }));
         setDeshacer({ id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas.` });
@@ -592,10 +611,10 @@ export default function RadarDigitalIT1() {
       return;
     }
     const revision = { ...actual.oficial, decisiones: { ...oficialesActual, ...aGuardar, ...metricas.cambios } };
-    const completa = !real || progresoDigitalRegistro(revision).completa;
+    const completa = real ? progresoDigitalRegistro(revision).completa : !soloExplicitas || CAMPOS_RADAR.every(c => !!decisiones[c.clave]);
     actualizar(n.id, (x) => ({ ...x, decisiones, ...(categoria ? { categoria } : {}), estado: completa ? 'revisado' : 'pendiente' }));
     // Lo ya guardado en el censo no se puede deshacer localmente (se rectifica).
-    setDeshacer(hayGuardado ? null : { id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas y marcado como revisado.` });
+    setDeshacer(hayGuardado ? null : { id: n.id, previo: t, texto: `${n.nombre}: ${nuevas} propuestas confirmadas${completa ? ' y marcado como revisado' : '; sigue pendiente'}.` });
     if (!completa) setMensaje(`${n.nombre}: la revisión digital sigue incompleta.`);
     else if (!hayGuardado) setMensaje('');
     const sig = siguientePendiente(n.id);
@@ -633,6 +652,14 @@ export default function RadarDigitalIT1() {
     // Con la 0019 se marca como búsqueda (distinta de un enlace directo a la ficha).
     const decision = decisionesDigitalValidas({ googleBusiness: { valor: 'si', url, ...(capacidad.busquedaMaps || !fuente?.aplicarRevisionDigitalReal ? { tipo: 'busqueda' } : {}) } });
     if (!decision.googleBusiness) { setMensaje('El enlace de búsqueda no es válido. Pega el enlace de la ficha.'); return; }
+    if (modoRapido) {
+      // La búsqueda confirmada se guarda con las métricas al finalizar el recorrido.
+      if (url.length > 500) { setMensaje('El enlace de búsqueda es demasiado largo para el borrador. Pega el enlace de la ficha.'); return; }
+      actualizar(actual.n.id, t => ({ ...t, estado: 'pendiente', decisiones: { ...t.decisiones,
+        googleBusiness: { ...decision.googleBusiness!, fecha: new Date().toISOString() } } }));
+      setMensaje('Búsqueda en Maps confirmada en borrador; pendiente de guardar.');
+      return;
+    }
     if (fuente?.aplicarRevisionDigitalReal) {
       if (!permisoDigital || !fuente.versionReal) { setMensaje('El servidor no autoriza el guardado. Vuelve a iniciar sesión o recarga.'); return; }
       // Solo este campo, sin arrastrar otras confirmaciones pendientes del borrador.
@@ -703,7 +730,7 @@ export default function RadarDigitalIT1() {
       const k = ev.key.toLowerCase();
       if (ev.key === 'Enter') {
         if (ev.isComposing || (ev.target instanceof HTMLElement && ev.target.closest('button,a,summary'))) return;
-        ev.preventDefault(); void confirmarYAvanzar();
+        ev.preventDefault(); if (modoRapido && !resumenRapido) avanzarPasoRapido(); else void confirmarYAvanzar(modoRapido);
       } else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); decidirSiSinEnlace(CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave); }
       else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); resolverCampo(CAMPOS_RADAR[Number(ev.key) - 1].clave); }
       else if (ev.key === 'ArrowDown' || k === 'j') { ev.preventDefault(); mover(1); }
@@ -784,7 +811,7 @@ export default function RadarDigitalIT1() {
   const completos = filas.filter((f) => f.progreso.completa).length;
   const parciales = filas.filter((f) => !f.progreso.completa && f.progreso.guardados > 0).length;
   const servidorReal = !!fuente?.aplicarRevisionDigitalReal;
-  const decisionesAlAvanzar = actual ? confirmarRelacionadas(actual.r, actual.t, '') : {};
+  const decisionesAlAvanzar = actual ? (modoRapido ? actual.t.decisiones : confirmarRelacionadas(actual.r, actual.t, '')) : {};
   const guardablesAlAvanzar = actual && permisoDigital && servidorReal ? pendientesDe(decisionesAlAvanzar, oficialesActual) : {};
   const metricasAlAvanzar = prepararMetricas(guardablesAlAvanzar);
   const guardaAlAvanzar = Object.keys(guardablesAlAvanzar).length + Object.keys(metricasAlAvanzar.cambios).length > 0;
@@ -808,7 +835,7 @@ export default function RadarDigitalIT1() {
         <h1><ScanSearch size={22} aria-hidden="true"/> Radar Digital <small>Campaña {campana.anio} · {negocios.length} negocios</small></h1>
       </div>
       <label className="radar-selector-it">
-        Itinerario <select aria-label="Filtrar por itinerario" value={filtroIt} disabled={!!progreso}
+        Itinerario <select aria-label="Filtrar por itinerario" value={filtroIt} disabled={!!progreso || guardandoDigital}
           onChange={(e) => { setItinerario(e.target.value); setSeleccionId(null); setFiltro('todos'); }}>
           <option value="">Todos los itinerarios</option>
           {itinerarios.map((it) => <option key={it} value={it}>{it}</option>)}
@@ -867,7 +894,7 @@ export default function RadarDigitalIT1() {
       {FILTROS.map((f) => {
         const n = f === 'todos' ? filas.length : cuenta(f);
         return <button key={f} type="button" aria-pressed={filtro === f} {...SIN_FOCO}
-          className={`radar-filtro f-${f}${filtro === f ? ' activo' : ''}`} onClick={() => setFiltro(f)}>
+          className={`radar-filtro f-${f}${filtro === f ? ' activo' : ''}`} disabled={guardandoDigital} onClick={() => { setFiltro(f); if (modoRapido) { setSeleccionId(null); setRecorridoRapido(null); } }}>
           <b>{n}</b> {f === 'todos' ? 'Todos' : TEXTO_BANDEJA[f]}</button>;
       })}
       <span className="radar-avance" role="status" aria-label="Progreso de la campaña">{revisados} de {negocios.length} revisados</span>
@@ -879,7 +906,7 @@ export default function RadarDigitalIT1() {
           const { guardados, exigibles, completa } = f.progreso;
           return <button type="button" key={f.n.id} data-id={f.n.id} {...SIN_FOCO}
           className={`radar-fila b-${f.bandeja}${actual?.n.id === f.n.id ? ' activo' : ''}`}
-          aria-current={actual?.n.id === f.n.id ? 'true' : undefined} onClick={() => elegir(f.n.id)}>
+          aria-current={actual?.n.id === f.n.id ? 'true' : undefined} disabled={guardandoDigital} onClick={() => elegir(f.n.id)}>
           <span className="radar-fila-nombre">{f.n.nombre}<small>{f.n.direccion}, {f.n.numero}</small></span>
           {guardados > 0 && <span className={`radar-guardados${completa ? ' completo' : ''}`} title={`Revisión ${completa ? 'completa' : 'incompleta'} · ${guardados} de ${exigibles} campos resueltos`}>{guardados}/{exigibles}</span>}
           <span className="radar-puntos" aria-label={TEXTO_BANDEJA[f.bandeja]}>
@@ -940,13 +967,31 @@ export default function RadarDigitalIT1() {
             Buscar siguiente: {primerCampoExcel.etiqueta}
           </button>}
         </div>}
-        {actual.r?.categoria && <Categoria c={actual.r.categoria} d={actual.t.categoria} decidir={decidirCategoria}/>}
-        <div className="radar-campos" role="table" aria-label="Presencia digital">
-          <div className="radar-campo cab" role="row">
+        <div className="radar-modos" role="group" aria-label="Modo de revisión">
+          <button type="button" className={`btn s${!modoRapido ? ' primario' : ''}`} aria-pressed={!modoRapido} disabled={guardandoDigital}
+            onClick={() => { setModoRapido(false); setRectificando(null); }}>Revisión completa</button>
+          <button type="button" className={`btn s${modoRapido ? ' primario' : ''}`} aria-pressed={modoRapido} disabled={guardandoDigital}
+            onClick={() => { setSeleccionId(actual.n.id); setModoRapido(true); irPasoRapido(0); }}>Revisión rápida</button>
+        </div>
+        {!modoRapido && actual.r?.categoria && <Categoria c={actual.r.categoria} d={actual.t.categoria} decidir={decidirCategoria}/>}
+        {modoRapido && <div className="radar-rapido-progreso" role="group" aria-label="Pasos de la revisión rápida">
+          <b>{resumenRapido ? 'Resumen de decisiones' : `Paso ${pasoRapido + 1} de ${PASOS_RAPIDOS.length}`}</b>
+          <span>{PASOS_RAPIDOS.filter(c => !!actual.t.decisiones[c]).length}/6 presencias decididas · {actual.progreso.guardados}/{actual.progreso.exigibles} guardados</span>
+          <div className="radar-rapido-pasos">
+            {PASOS_RAPIDOS.map((c, i) => <button key={c} type="button" className="btn s" aria-current={pasoRapido === i ? 'step' : undefined}
+              disabled={guardandoDigital} onClick={() => irPasoRapido(i)}>
+              {i + 1}. {CAMPOS_RADAR.find(x => x.clave === c)!.etiqueta} · {actual.t.decisiones[c]?.valor === 'si' ? 'Sí' : actual.t.decisiones[c]?.valor === 'no' ? 'No' : 'Pendiente'}
+            </button>)}
+          </div>
+          {resumenRapido && <p>Guarda las decisiones explícitas de este negocio. Los campos omitidos seguirán pendientes; puedes volver a cualquier paso antes de guardar.</p>}
+        </div>}
+        <div className={`radar-campos${modoRapido ? ' radar-campos-rapido' : ''}`} role="table" aria-label="Presencia digital">
+          {!modoRapido && <div className="radar-campo cab" role="row">
             <span role="columnheader">Campo</span><span role="columnheader" title="Dato recogido en el Excel original; no está verificado por el Radar">Excel original</span>
             <span role="columnheader">Propuesta y procedencia</span><span role="columnheader">Decisión</span>
-          </div>
+          </div>}
           {vistas.map((v, i) => {
+            if (modoRapido && v.campo !== campoRapido) return null;
             const meta = CAMPOS_RADAR[i];
             const excel = actual.n.datosExcel[v.campo];
             const discrepa = discrepaExcel(v, excel);
@@ -965,7 +1010,7 @@ export default function RadarDigitalIT1() {
                 {!v.decision && v.propuesta && <Evidencia e={v.propuesta}/>}
                 {!v.decision && v.alternativas.slice(0, 2).map((a) => <span key={a.url} className="radar-alternativa">
                   Otra coincidencia: <Enlace url={a.url}>{corta(a.url)}</Enlace>
-                  <button type="button" {...SIN_FOCO} className="btn-enlace" onClick={() => aceptar(a)}>Usar esta</button></span>)}
+                  <button type="button" {...SIN_FOCO} className="btn-enlace" onClick={() => { aceptar(a); avanzarTrasSi(v.campo); }}>Usar esta</button></span>)}
                 {!v.decision && busqueda && <span className="radar-manual">
                   {!v.propuesta && 'Sin coincidencias automáticas. '}
                   <Enlace url={busqueda[BUSQUEDA[v.campo]]} titulo="Búsqueda amplia: nombre y plataforma">{v.campo === 'googleBusiness' ? 'Buscar en Maps' : `Buscar ${v.campo === 'twitter' ? 'X' : meta.etiqueta.split(' ')[0]}`}</Enlace>
@@ -981,18 +1026,18 @@ export default function RadarDigitalIT1() {
                     aria-label={`${meta.etiqueta}: rectificar la decisión oficial`}
                     onClick={() => setRectificando(rectificando === v.campo ? null : v.campo)}><PenLine size={14}/> Rectificar</button>}
                 </> : v.decision ? <button type="button" {...SIN_FOCO} className="btn s" onClick={() => anular(v.campo)}><Undo2 size={14}/> Deshacer</button> : <>
-                  {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s ok" onClick={() => aceptar(v.propuesta!)}
+                  {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s ok" onClick={() => { aceptar(v.propuesta!); avanzarTrasSi(v.campo); }}
                     aria-label={`${meta.etiqueta}: confirmar propuesta`}><CheckCircle2 size={14}/> Sí</button>}
                   {v.propuesta && <button type="button" {...SIN_FOCO} className="btn s" onClick={() => descartar(v.propuesta!)}
                     aria-label={`${meta.etiqueta}: la coincidencia no corresponde`}><XCircle size={14}/> No es</button>}
                   {v.campo === 'googleBusiness' && <button type="button" {...SIN_FOCO} className="btn s ok"
                     disabled={guardandoDigital || (!!fuente?.aplicarRevisionDigitalReal && !permisoDigital)}
                     title="He comprobado en Maps que la búsqueda corresponde a este negocio. Se conserva el enlace de búsqueda, no el identificador de ficha."
-                    onClick={confirmarBusquedaMaps}><CheckCircle2 size={14}/>{fuente?.aplicarRevisionDigitalReal ? 'Es correcto y guardar' : 'Es correcto'}</button>}
-                  {!v.propuesta && v.campo !== 'googleBusiness' && puedeSinEnlace && <button type="button" {...SIN_FOCO} className="btn s ok"
+                    onClick={confirmarBusquedaMaps}><CheckCircle2 size={14}/>{modoRapido ? 'Sí, búsqueda correcta' : fuente?.aplicarRevisionDigitalReal ? 'Es correcto y guardar' : 'Es correcto'}</button>}
+                  {(!v.propuesta || modoRapido) && (v.campo !== 'googleBusiness' || modoRapido) && puedeSinEnlace && <button type="button" {...SIN_FOCO} className="btn s ok"
                     title="Lo he comprobado aunque no copie el enlace (Mayús + número)" aria-label={`${meta.etiqueta}: tiene, sin copiar el enlace`}
-                    onClick={() => decidirSiSinEnlace(v.campo)}><CheckCircle2 size={14}/> Sí, sin enlace</button>}
-                  <button type="button" {...SIN_FOCO} className="btn s" onClick={() => decidirNo(v.campo)}
+                    onClick={() => { decidirSiSinEnlace(v.campo); avanzarTrasSi(v.campo); }}><CheckCircle2 size={14}/> Sí, sin enlace</button>}
+                  <button type="button" {...SIN_FOCO} className="btn s" onClick={() => { decidirNo(v.campo); if (modoRapido) avanzarPasoRapido(); }}
                     aria-label={`${meta.etiqueta}: comprobado que no tiene`}><Ban size={14}/> No tiene</button>
                 </>}
               </span>
@@ -1008,13 +1053,21 @@ export default function RadarDigitalIT1() {
               </div>}
             </div>;
           })}
-          {capacidad.metricas && filaActual && <div role="row" className="radar-campo">
+          {(!modoRapido || resumenRapido) && capacidad.metricas && filaActual && <div role="row" className="radar-campo">
             <strong role="cell">Nº redes</strong>
             <span role="cell" title="Excel original">{datoRevisionGeneral(filaActual.registro, 'numRedes') || '—'}</span>
             <span role="cell">{redesOficiales(oficialesActual) ?? 'Pendiente de confirmar las tres redes'}</span>
           </div>}
         </div>
-        {rectificando && oficialesActual[rectificando] && <FormRectificar key={actual.n.id + rectificando} campo={rectificando}
+        {modoRapido && !resumenRapido && <div className="radar-rapido-nav" role="group" aria-label="Navegar por campos">
+           <button type="button" {...SIN_FOCO} className="btn" disabled={pasoRapido === 0 || guardandoDigital} onClick={() => irPasoRapido(pasoRapido - 1)}><ChevronLeft size={16}/> Anterior campo</button>
+           <button type="button" {...SIN_FOCO} className="btn" disabled={guardandoDigital} onClick={avanzarPasoRapido}>Omitir campo</button>
+           <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={avanzarPasoRapido}>{pasoRapido === PASOS_RAPIDOS.length - 1 ? 'Ver resumen' : 'Siguiente campo'} <ChevronRight size={16}/></button>
+           {campoRapido && METRICAS_DIGITALES.some(c => padreMetrica(c) === campoRapido) && !capacidad.metricas && actual.t.decisiones[campoRapido]?.valor === 'si'
+             && <small>Las métricas se habilitan con la migración 0020.</small>}
+         </div>}
+         {modoRapido && resumenRapido && <button type="button" className="btn s" disabled={guardandoDigital} onClick={() => irPasoRapido(PASOS_RAPIDOS.length - 1)}>Anterior campo</button>}
+         {rectificando && (!modoRapido || campoRapido === rectificando) && oficialesActual[rectificando] && <FormRectificar key={actual.n.id + rectificando} campo={rectificando}
           etiqueta={CAMPOS_RADAR.find((c) => c.clave === rectificando)!.etiqueta}
           actual={oficialesActual[rectificando]!} enlace={actual.t.manuales[rectificando]} ocupado={guardandoDigital}
           cancelar={() => setRectificando(null)}
@@ -1057,7 +1110,10 @@ export default function RadarDigitalIT1() {
         </div>}
         {bloqueoAvance && <p className="radar-falta" role="note">{bloqueoAvance}</p>}
         <div className="radar-pie">
-          <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar()}>
+          {modoRapido ? (resumenRapido && <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar(true)}>
+              <CheckCircle2 size={16}/>{bloqueoAvance ? (guardaAlAvanzar ? 'Guardar lo posible (no avanza)' : 'Sin guardar: no avanza')
+                : servidorReal ? (guardaAlAvanzar ? 'Guardar en censo y siguiente establecimiento' : 'Siguiente establecimiento (sin datos nuevos)') : 'Guardar borrador y siguiente establecimiento'} <kbd>Enter</kbd>
+            </button>) : <button type="button" {...SIN_FOCO} className="btn primario" disabled={guardandoDigital} onClick={() => void confirmarYAvanzar()}>
             <CheckCircle2 size={16}/>{porComprobar
               ? (relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas · quedan ${porComprobar} por comprobar` : `Quedan ${porComprobar} por comprobar`)
               : guardaAlAvanzar && bloqueoAvance ? 'Guardar en censo lo posible (no avanza)'
@@ -1065,11 +1121,11 @@ export default function RadarDigitalIT1() {
               : bloqueoAvance ? 'Sin guardar en el censo: no avanza'
               : relacionadasSinDecidir ? `Confirmar ${relacionadasSinDecidir} relacionadas y siguiente`
               : servidorReal ? 'Siguiente (nada nuevo que guardar)' : 'Marcar revisado y siguiente'} <kbd>Enter</kbd>
-          </button>
-          {servidorReal && (guardaAlAvanzar || !!bloqueoAvance) && <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital} onClick={revisarEnLocal}
+          </button>}
+          {(!modoRapido || resumenRapido) && servidorReal && (guardaAlAvanzar || !!bloqueoAvance) && <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital} onClick={revisarEnLocal}
             title="Marca el negocio como revisado solo en este navegador; no guarda nada en el censo">Revisar en local y siguiente</button>}
           <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital} onClick={omitir}
-            title="Pasa al siguiente sin cambiar nada; este negocio sigue pendiente">Omitir</button>
+            title="Pasa al siguiente sin cambiar nada; este negocio sigue pendiente">{modoRapido ? 'Omitir establecimiento' : 'Omitir'}</button>
           {actual.t.estado === 'revisado' && <button type="button" className="btn s" onClick={() => actualizar(actual.n.id, (t) => ({ ...t, estado: 'pendiente' }))}>Reabrir</button>}
           {deshacer && <button type="button" className="btn s" onClick={deshacerUltimo}><Undo2 size={14}/> Deshacer <kbd>Z</kbd></button>}
           <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · {puedeSinEnlace && <><kbd>Mayús</kbd>+<kbd>1</kbd>–<kbd>6</kbd> sí sin enlace · </>}<kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>
