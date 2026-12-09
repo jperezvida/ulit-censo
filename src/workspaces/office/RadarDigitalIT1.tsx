@@ -726,13 +726,13 @@ export default function RadarDigitalIT1() {
         if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && deshacer && !enCampoDeTexto(ev.target)) { ev.preventDefault(); deshacerUltimo(); }
         return;
       }
-      if (enCampoDeTexto(ev.target) || ev.repeat || !actual) return;
+      if (enCampoDeTexto(ev.target) || ev.repeat || !actual || guardadoEnCurso.current) return;
       const k = ev.key.toLowerCase();
       if (ev.key === 'Enter') {
         if (ev.isComposing || (ev.target instanceof HTMLElement && ev.target.closest('button,a,summary'))) return;
         ev.preventDefault(); if (modoRapido && !resumenRapido) avanzarPasoRapido(); else void confirmarYAvanzar(modoRapido);
-      } else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); decidirSiSinEnlace(CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave); }
-      else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); resolverCampo(CAMPOS_RADAR[Number(ev.key) - 1].clave); }
+      } else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); const c = CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave; if (modoRapido) irPasoRapido(PASOS_RAPIDOS.indexOf(c)); decidirSiSinEnlace(c); }
+      else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); const c = CAMPOS_RADAR[Number(ev.key) - 1].clave; if (modoRapido) irPasoRapido(PASOS_RAPIDOS.indexOf(c)); resolverCampo(c); }
       else if (ev.key === 'ArrowDown' || k === 'j') { ev.preventDefault(); mover(1); }
       else if (ev.key === 'ArrowUp' || k === 'k') { ev.preventDefault(); mover(-1); }
       else if (k === 'z' && deshacer) { ev.preventDefault(); deshacerUltimo(); }
@@ -744,7 +744,7 @@ export default function RadarDigitalIT1() {
     const pegar = (ev: ClipboardEvent) => {
       if (enCampoDeTexto(ev.target)) return;
       const texto = ev.clipboardData?.getData('text') ?? '';
-      if (texto.trim()) { ev.preventDefault(); usarEnlace(texto); }
+      if (texto.trim()) { ev.preventDefault(); if (usarEnlace(texto) && modoRapido) { const destino = campoDeEnlace(texto); if (destino) irPasoRapido(PASOS_RAPIDOS.indexOf(destino.campo)); } }
     };
     document.addEventListener('keydown', teclado);
     document.addEventListener('paste', pegar);
@@ -931,6 +931,12 @@ export default function RadarDigitalIT1() {
             <button type="button" {...SIN_FOCO} className="btn s icono" aria-label="Negocio siguiente" onClick={() => mover(1)}><ChevronRight size={16}/></button>
           </div>
         </div>
+        <div className="radar-modos" role="group" aria-label="Modo de revisión">
+          <button type="button" className={`btn s${!modoRapido ? ' primario' : ''}`} aria-pressed={!modoRapido} disabled={guardandoDigital}
+            onClick={() => { setModoRapido(false); setRectificando(null); }}>Revisión completa</button>
+          <button type="button" className={`btn s${modoRapido ? ' primario' : ''}`} aria-pressed={modoRapido} disabled={guardandoDigital}
+            onClick={() => { setSeleccionId(actual.n.id); setModoRapido(true); irPasoRapido(0); }}>Revisión rápida</button>
+        </div>
         {(!actual.r || actual.r.incompleto?.includes(sinFuentesExternas) || faltaOverture(actual.n)) && !progreso &&
           <div className="radar-acciones-fuente">
             <button type="button" className="btn s" onClick={() => void investigar([actual.n])}>
@@ -953,7 +959,7 @@ export default function RadarDigitalIT1() {
         : antiguo && <p className="radar-sin-investigar">Resultados del {new Date(actual.r!.fecha).toLocaleDateString('es-ES')}: pueden estar desactualizados.
           {' '}<button type="button" className="btn-enlace" disabled={!!progreso} onClick={() => void investigar([actual.n])}><RefreshCw size={12} aria-hidden="true"/> Reinvestigar</button></p>}
 
-        {actual.r && !actual.r.incompleto?.length && camposExcelPendientes.length > 0 && <div
+        {!modoRapido && actual.r && !actual.r.incompleto?.length && camposExcelPendientes.length > 0 && <div
           className="radar-prioridad-excel" role="note">
           <div>
             <b>{camposExcelPendientes.length} {camposExcelPendientes.length === 1 ? 'dato pendiente' : 'datos pendientes'} del Excel</b>
@@ -967,12 +973,7 @@ export default function RadarDigitalIT1() {
             Buscar siguiente: {primerCampoExcel.etiqueta}
           </button>}
         </div>}
-        <div className="radar-modos" role="group" aria-label="Modo de revisión">
-          <button type="button" className={`btn s${!modoRapido ? ' primario' : ''}`} aria-pressed={!modoRapido} disabled={guardandoDigital}
-            onClick={() => { setModoRapido(false); setRectificando(null); }}>Revisión completa</button>
-          <button type="button" className={`btn s${modoRapido ? ' primario' : ''}`} aria-pressed={modoRapido} disabled={guardandoDigital}
-            onClick={() => { setSeleccionId(actual.n.id); setModoRapido(true); irPasoRapido(0); }}>Revisión rápida</button>
-        </div>
+
         {!modoRapido && actual.r?.categoria && <Categoria c={actual.r.categoria} d={actual.t.categoria} decidir={decidirCategoria}/>}
         {modoRapido && <div className="radar-rapido-progreso" role="group" aria-label="Pasos de la revisión rápida">
           <b>{resumenRapido ? 'Resumen de decisiones' : `Paso ${pasoRapido + 1} de ${PASOS_RAPIDOS.length}`}</b>
@@ -980,12 +981,24 @@ export default function RadarDigitalIT1() {
           <div className="radar-rapido-pasos">
             {PASOS_RAPIDOS.map((c, i) => <button key={c} type="button" className="btn s" aria-current={pasoRapido === i ? 'step' : undefined}
               disabled={guardandoDigital} onClick={() => irPasoRapido(i)}>
-              {i + 1}. {CAMPOS_RADAR.find(x => x.clave === c)!.etiqueta} · {actual.t.decisiones[c]?.valor === 'si' ? 'Sí' : actual.t.decisiones[c]?.valor === 'no' ? 'No' : 'Pendiente'}
+              {CAMPOS_RADAR.find(x => x.clave === c)!.etiqueta} · {actual.t.decisiones[c]?.valor === 'si' ? 'Sí' : actual.t.decisiones[c]?.valor === 'no' ? 'No' : 'Pendiente'}
             </button>)}
           </div>
-          {resumenRapido && <p>Guarda las decisiones explícitas de este negocio. Los campos omitidos seguirán pendientes; puedes volver a cualquier paso antes de guardar.</p>}
+          {resumenRapido && <>
+            <p>Guarda las decisiones explícitas de este negocio. Los campos omitidos seguirán pendientes; puedes volver a cualquier paso antes de guardar.</p>
+            {capacidad.metricas && <div className="radar-rapido-pasos">
+              {METRICAS_DIGITALES.filter(c => actual.t.decisiones[padreMetrica(c)]?.valor === 'si'
+                && estadoMetrica({ ...actual.t.decisiones, ...oficialesActual, ...metricasGuardar.cambios }, c) !== 'no-aplica').map(c => {
+                const d = oficialesActual[c] ?? metricasGuardar.cambios[c];
+                return <button key={c} type="button" className="btn s" disabled={guardandoDigital}
+                  onClick={() => irPasoRapido(PASOS_RAPIDOS.indexOf(padreMetrica(c)))}>
+                  {DEF_VARIABLE[c].etiqueta}: {d ? textoMetrica(d) + (oficialesActual[c] ? ' · Guardado' : ' · Por guardar') : 'Pendiente'}
+                </button>;
+              })}
+            </div>}
+          </>}
         </div>}
-        <div className={`radar-campos${modoRapido ? ' radar-campos-rapido' : ''}`} role="table" aria-label="Presencia digital">
+        <div className={`radar-campos${modoRapido && !resumenRapido ? ' radar-campos-rapido' : ''}`} role="table" aria-label="Presencia digital">
           {!modoRapido && <div className="radar-campo cab" role="row">
             <span role="columnheader">Campo</span><span role="columnheader" title="Dato recogido en el Excel original; no está verificado por el Radar">Excel original</span>
             <span role="columnheader">Propuesta y procedencia</span><span role="columnheader">Decisión</span>
