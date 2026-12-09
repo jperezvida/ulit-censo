@@ -486,6 +486,67 @@ describe('Radar Digital · guardado oficial ágil (0018–0020)',()=>{
   }
   const filaCampo=(n:number)=>within(foco()).getAllByRole('row')[n];
 
+  it('revisión rápida: No avanza un campo, Omitir no confirma y volver conserva las decisiones',()=>{
+    render(<Pantalla/>);
+    const boton=(name:string)=>within(foco()).getByRole('button',{name});
+    const campo=()=>within(foco()).getByRole('table',{name:'Presencia digital'});
+    fireEvent.click(boton('Revisión rápida'));
+    expect(within(campo()).getAllByRole('row')).toHaveLength(1);
+    expect(campo()).toHaveTextContent('Web oficial');
+    fireEvent.click(boton('Web oficial: comprobado que no tiene'));
+    expect(campo()).toHaveTextContent('Ficha de Google');
+    expect(trabajo().reg1.decisiones.web.valor).toBe('no');
+    fireEvent.click(boton('Omitir campo'));
+    expect(campo()).toHaveTextContent('Venta online');
+    expect(trabajo().reg1.decisiones.googleBusiness).toBeUndefined();
+    fireEvent.click(boton('Anterior campo'));
+    fireEvent.click(boton('Anterior campo'));
+    expect(campo()).toHaveTextContent('Confirmado por ti: No tiene');
+    fireEvent.click(boton('Revisión completa'));
+    expect(within(campo()).getAllByRole('row')).toHaveLength(7);
+  });
+
+  it('revisión rápida con la 0020: confirma Maps en borrador, conserva reseñas al navegar y guarda solo lo explícito',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({...V2,metricas:true});
+    guardarResultadosAuto('c26',{reg1:{huella:huellaNegocio(identidad(1)),fecha:new Date().toISOString(),avisos:[],
+      evidencias:[{campo:'instagram',url:'https://www.instagram.com/ficticio1',procedencias:[{fuente:'osm',origen:'https://www.openstreetmap.org/node/1'}],criterios:['osm','nombre','calle']}]}});
+    const aplicar=vi.fn();
+    render(<Real aplicar={aplicar}/>);
+    fireEvent.click(fila(1));
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    const boton=(name:string)=>within(foco()).getByRole('button',{name});
+    fireEvent.click(boton('Revisión rápida'));
+    fireEvent.click(boton('Web oficial: comprobado que no tiene'));
+    const url=within(foco()).getByRole('link',{name:'Buscar en Maps'}).getAttribute('href')!;
+    fireEvent.click(boton('Sí, búsqueda correcta'));
+    expect(guardarDigitalReal).not.toHaveBeenCalled();
+    fireEvent.change(await screen.findByRole('textbox',{name:'Nº de reseñas'}),{target:{value:'25'}});
+    fireEvent.change(within(foco()).getByRole('combobox',{name:'Responde reseñas'}),{target:{value:'si'}});
+    fireEvent.click(boton('Siguiente campo'));
+    fireEvent.click(boton('Anterior campo'));
+    expect(screen.getByRole('textbox',{name:'Nº de reseñas'})).toHaveValue('25');
+    // La propuesta automática de Instagram se omite; navegar no la acepta.
+    for(let i=0;i<5;i++) fireEvent.click(boton('Omitir campo'));
+    expect(screen.getByText('Resumen de decisiones')).toBeInTheDocument();
+    expect(trabajo().reg1.decisiones.instagram).toBeUndefined();
+    const decisiones={web:{valor:'no'},googleBusiness:{valor:'si',url,tipo:'busqueda'},numResenas:{valor:25},respondeResenas:{valor:'si'}} as const;
+    const cambio={registroId:'reg1',version:21,revision:revision(1,decisiones)};
+    vi.mocked(guardarDigitalReal).mockRejectedValueOnce(Error('Conflicto de prueba rápida'));
+    fireEvent.click(within(foco()).getByRole('button',{name:/Guardar en censo y siguiente establecimiento/}));
+    await screen.findByText('Conflicto de prueba rápida');
+    expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 1'})).toBeInTheDocument();
+    expect(trabajo().reg1.metricas.numResenas.entrada).toBe('25');
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce(cambio);
+    fireEvent.click(within(foco()).getByRole('button',{name:/Guardar en censo y siguiente establecimiento/}));
+    await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
+    expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),decisiones);
+    expect(trabajo().reg1.estado).toBe('pendiente');
+    expect(trabajo().reg1.decisiones.instagram).toBeUndefined();
+    await waitFor(()=>expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument());
+    expect(screen.getByText('Paso 1 de 6')).toBeInTheDocument();
+  });
+
+
   it('Enter guarda en el censo lo decidido y avanza; si el servidor falla, no avanza ni pierde el borrador',async()=>{
     vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
     const aplicar=vi.fn();
