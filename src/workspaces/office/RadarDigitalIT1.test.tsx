@@ -667,3 +667,67 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
     expect(guardarDigitalReal).not.toHaveBeenCalled();
   });
 });
+
+describe('Radar Digital · decisión rápida (campo activo que baja)',()=>{
+  const activo=()=>within(foco()).getAllByRole('row').find((r)=>r.getAttribute('aria-current')==='step');
+  const filaCampo=(n:number)=>within(foco()).getAllByRole('row')[n];
+
+  it('N marca «No tiene» en el campo activo y baja al siguiente; S marca «sí» (sin enlace si no hay propuesta)',()=>{
+    render(<Pantalla/>);
+    expect(activo()).toHaveTextContent('Web oficial');
+    expect(screen.getByRole('group',{name:'Decisión rápida'})).toHaveTextContent('Ahora: Web oficial');
+    fireEvent.keyDown(document.body,{key:'n'});
+    expect(trabajo().reg1.decisiones.web).toMatchObject({valor:'no'});
+    expect(activo()).toHaveTextContent('Ficha de Google');
+    fireEvent.keyDown(document.body,{key:'n'});
+    expect(activo()).toHaveTextContent('Instagram');
+    fireEvent.keyDown(document.body,{key:'s'});
+    expect(trabajo().reg1.decisiones.instagram).toEqual(expect.objectContaining({valor:'si'}));
+    expect(trabajo().reg1.decisiones.instagram.url).toBeUndefined();
+    expect(activo()).toHaveTextContent('Facebook');
+  });
+
+  it('«Sin redes sociales» marca Instagram, Facebook y X; no toca web, Maps ni venta online',()=>{
+    render(<Pantalla/>);
+    fireEvent.click(screen.getByRole('button',{name:/Sin redes sociales/}));
+    expect(Object.keys(trabajo().reg1.decisiones).sort()).toEqual(['facebook','instagram','twitter']);
+    expect(Object.values(trabajo().reg1.decisiones).every((d)=>(d as {valor:string}).valor==='no')).toBe(true);
+    expect(screen.getByRole('button',{name:/Sin redes sociales/})).toBeDisabled();
+    expect(activo()).toHaveTextContent('Web oficial');
+  });
+
+  it('una sola búsqueda para las tres redes, con el municipio',()=>{
+    render(<Pantalla/>);
+    const href=within(screen.getByRole('group',{name:'Decisión rápida'})).getByRole('link',{name:/Buscar redes/}).getAttribute('href')!;
+    const q=decodeURIComponent(href);
+    expect(q).toContain('"Comercio ficticio 1" Medina del Campo');
+    for(const sitio of ['instagram.com','facebook.com','x.com']) expect(q).toContain('site:'+sitio);
+  });
+
+  it('nunca marca «No» un campo con propuesta pendiente',async()=>{
+    servidor();
+    await investigarTodo();
+    fireEvent.click(fila(1));
+    fireEvent.click(screen.getByRole('button',{name:/Sin redes sociales/}));
+    // reg1 tiene propuestas de Instagram y Facebook (OSM y web): solo X se marca «No».
+    expect(trabajo().reg1.decisiones).toEqual({twitter:expect.objectContaining({valor:'no'})});
+  });
+
+  it('censo real: «No tiene el resto y siguiente» (Mayús+N) guarda los seis y pasa al siguiente',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue({habilitada:true,sinEnlace:true,busquedaMaps:true,rectificar:true});
+    const aplicar=vi.fn();
+    render(<FuenteOficinaContext.Provider value={{
+      db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
+      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
+    }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    fireEvent.click(within(filaCampo(1)).getByRole('button',{name:'Web oficial: comprobado que no tiene'}));
+    const seis={web:{valor:'no'},googleBusiness:{valor:'no'},instagram:{valor:'no'},facebook:{valor:'no'},twitter:{valor:'no'},ventaOnline:{valor:'no'}} as const;
+    vi.mocked(guardarDigitalReal).mockResolvedValueOnce({registroId:'reg1',version:21,revision:{id:'reg1',registroId:'reg1',campanaId:'c26',
+      identidad:{nombre:'Comercio ficticio 1',direccion:'Calle Inventada',numero:'4'},decisiones:seis,porId:'revisor',fecha:'2026-12-15T10:00:00Z'}});
+    fireEvent.keyDown(document.body,{key:'N',shiftKey:true});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenCalledWith('reg1',20,{nombre:'Comercio ficticio 1',direccion:'Calle Inventada',numero:'4'},seis));
+    await waitFor(()=>expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument());
+  });
+});
+

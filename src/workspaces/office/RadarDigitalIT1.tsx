@@ -31,7 +31,9 @@ const ORDEN_BANDEJA: BandejaRadar[] = ['intervencion', 'listo', 'sin-evidencias'
 const BUSQUEDA: Record<CampoRadar, 'web' | 'google' | 'instagram' | 'facebook' | 'twitter'> = {
   web: 'web', googleBusiness: 'google', instagram: 'instagram', facebook: 'facebook', twitter: 'twitter', ventaOnline: 'web',
 };
-const TECLA_BUSQUEDA: Record<string, 'web' | 'google' | 'instagram' | 'facebook'> = { w: 'web', g: 'google', i: 'instagram', f: 'facebook' };
+const TECLA_BUSQUEDA: Record<string, 'web' | 'google' | 'instagram' | 'facebook' | 'redes'> = { w: 'web', g: 'google', i: 'instagram', f: 'facebook', r: 'redes' };
+const REDES: readonly CampoRadar[] = ['instagram', 'facebook', 'twitter'];
+const etiquetaDe = (c: CampoRadar) => CAMPOS_RADAR.find((x) => x.clave === c)?.etiqueta ?? c;
 
 /** Solo enlaces HTTPS; el resto se muestra como texto. */
 function Enlace({ url, children, titulo }: { url: string; children: ReactNode; titulo?: string }) {
@@ -158,6 +160,8 @@ export default function RadarDigitalIT1() {
   const conOverture = aplicaOverture(municipio);
   const importar = useRef<HTMLInputElement>(null);
   const zonaFoco = useRef<HTMLElement>(null);
+  /** Último campo activo llevado a la vista: solo se desplaza cuando cambia (no en cada repintado). */
+  const ultimoActivo = useRef('');
   /** En pantallas estrechas la lista está encima: al elegir un negocio se lleva la vista a su ficha. */
   const elegir = (id: string) => {
     setSeleccionId(id);
@@ -498,9 +502,10 @@ export default function RadarDigitalIT1() {
    * en el negocio (nunca se dan por revisadas sin decidir). Si no, con el servidor real GUARDA en el censo
    * lo decidido y, solo si el servidor lo confirma, marca revisado y avanza: un paso por establecimiento.
    */
-  const confirmarYAvanzar = async () => {
+  const confirmarYAvanzar = async (extra: TrabajoRadar['decisiones'] = {}) => {
     if (!actual || guardandoDigital || guardadoEnCurso.current) return;
-    const { n, t, r } = actual;
+    const { n, r } = actual;
+    const t = Object.keys(extra).length ? { ...actual.t, decisiones: { ...actual.t.decisiones, ...extra } } : actual.t;
     const decisiones = confirmarRelacionadas(r, t, new Date().toISOString());
     const categoria = !t.categoria && r?.categoria?.id && r.categoria.nivel !== 'dudosa'
       ? { valor: 'si' as const, id: r.categoria.id, etiqueta: r.categoria.etiqueta, fecha: new Date().toISOString() } : t.categoria;
@@ -605,6 +610,39 @@ export default function RadarDigitalIT1() {
     delete decisiones[campo];
     return { ...t, decisiones, estado: 'pendiente' };
   });
+  /** «No tiene» en varios campos a la vez (decisión humana explícita); se omiten los que tienen propuesta o decisión. */
+  const camposSinDecidir = (campos: readonly CampoRadar[]) => !actual ? [] : campos.filter((c) =>
+    !oficialesActual[c] && !actual.t.decisiones[c] && !vistaCampo(c, actual.r?.evidencias ?? [], actual.t).propuesta);
+  const decidirNoVarios = (campos: readonly CampoRadar[]) => {
+    const libres = camposSinDecidir(campos);
+    if (!actual || guardandoDigital || !libres.length) return [];
+    const fecha = new Date().toISOString();
+    actualizar(actual.n.id, (t) => ({ ...t, estado: 'pendiente', decisiones: { ...t.decisiones,
+      ...Object.fromEntries(libres.map((c) => [c, { valor: 'no' as const, fecha }])) } }));
+    return libres;
+  };
+  const sinRedes = () => {
+    const hechos = decidirNoVarios(REDES);
+    const conPropuesta = REDES.length - hechos.length - REDES.filter((c) => oficialesActual[c] || actual?.t.decisiones[c]).length;
+    setMensaje(hechos.length ? `Sin redes: ${hechos.map(etiquetaDe).join(', ')} marcados «No tiene».${conPropuesta ? ' Las que tienen propuesta quedan para decidir.' : ''}`
+      : 'No queda ninguna red sin decidir.');
+  };
+  /** Descartar rápido: «No tiene» en lo que queda (sin propuesta) y guardar/avanzar en el mismo paso. */
+  const noRestoYSiguiente = () => {
+    if (!actual || guardandoDigital) return;
+    const fecha = new Date().toISOString();
+    const extra = Object.fromEntries(camposSinDecidir(CAMPOS_RADAR.map((c) => c.clave)).map((c) => [c, { valor: 'no' as const, fecha }]));
+    void confirmarYAvanzar(extra);
+  };
+  /** Tecla S / botón: «Sí» en el campo activo (propuesta, búsqueda de Maps o «sí sin enlace»). */
+  const siEnActivo = () => {
+    if (!actual || !campoActivo || guardandoDigital) return;
+    const v = vistaCampo(campoActivo, actual.r?.evidencias ?? [], actual.t);
+    if (v.propuesta) aceptar(v.propuesta);
+    else if (campoActivo === 'googleBusiness') confirmarBusquedaMaps();
+    else if (puedeSinEnlace) decidirSiSinEnlace(campoActivo);
+    else setMensaje(`${etiquetaDe(campoActivo)}: pega el enlace para confirmarlo («sí sin enlace» requiere la migración 0019).`);
+  };
   /**
    * Un enlace pegado (perfil, ficha o web) se asigna a su campo como CANDIDATO PENDIENTE: hay que
    * comprobar que la cuenta es la del local y confirmarlo con su número o «Sí».
@@ -639,7 +677,11 @@ export default function RadarDigitalIT1() {
       if (ev.key === 'Enter') {
         if (ev.isComposing || (ev.target instanceof HTMLElement && ev.target.closest('button,a,summary'))) return;
         ev.preventDefault(); void confirmarYAvanzar();
-      } else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); decidirSiSinEnlace(CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave); }
+      } else if (ev.shiftKey && k === 'n') { ev.preventDefault(); noRestoYSiguiente(); }
+      else if (ev.shiftKey && k === 'r') { ev.preventDefault(); sinRedes(); }
+      else if (!ev.shiftKey && k === 'n') { ev.preventDefault(); if (campoActivo) decidirNo(campoActivo); }
+      else if (!ev.shiftKey && k === 's') { ev.preventDefault(); siEnActivo(); }
+      else if (ev.shiftKey && /^Digit[1-6]$/.test(ev.code)) { ev.preventDefault(); decidirSiSinEnlace(CAMPOS_RADAR[Number(ev.code.slice(5)) - 1].clave); }
       else if (/^[1-6]$/.test(ev.key)) { ev.preventDefault(); resolverCampo(CAMPOS_RADAR[Number(ev.key) - 1].clave); }
       else if (ev.key === 'ArrowDown' || k === 'j') { ev.preventDefault(); mover(1); }
       else if (ev.key === 'ArrowUp' || k === 'k') { ev.preventDefault(); mover(-1); }
@@ -704,6 +746,10 @@ export default function RadarDigitalIT1() {
   const camposExcelPendientes = actual ? camposExcelSinEnlace(actual.n, actual.r, actual.t) : [];
   const primerCampoExcel = CAMPOS_RADAR.find((c) => c.clave === camposExcelPendientes[0]);
   const vistas = actual ? CAMPOS_RADAR.map((c) => vistaCampo(c.clave, actual.r?.evidencias ?? [], actual.t)) : [];
+  /** Campo activo: el primero sin decidir ni guardar. Baja solo tras cada decisión. */
+  const campoActivo = vistas.find((v) => !oficialesActual[v.campo] && !v.decision)?.campo ?? null;
+  const redesLibres = camposSinDecidir(REDES).length;
+  const restoLibres = camposSinDecidir(CAMPOS_RADAR.map((c) => c.clave));
   const relacionadasSinDecidir = vistas.filter((v) => v.estado === 'relacionado').length;
   const porComprobar = vistas.filter((v) => v.estado === 'encontrado').length;
   const busqueda = actual ? enlacesBusquedaRadar(actual.n) : null;
@@ -868,6 +914,15 @@ export default function RadarDigitalIT1() {
           </button>}
         </div>}
         {actual.r?.categoria && <Categoria c={actual.r.categoria} d={actual.t.categoria} decidir={decidirCategoria}/>}
+        <div className="radar-rapido" role="group" aria-label="Decisión rápida">
+          <span>{campoActivo ? <>Ahora: <b>{etiquetaDe(campoActivo)}</b> · <kbd>S</kbd> sí · <kbd>N</kbd> no tiene</> : 'Todos los campos decididos · Enter para guardar y seguir'}</span>
+          {busqueda && <Enlace url={busqueda.redes} titulo="Una sola búsqueda: Instagram, Facebook y X con el nombre y el municipio (tecla R)">Buscar redes (IG · FB · X)</Enlace>}
+          <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital || !redesLibres} onClick={sinRedes}
+            title="Marca «No tiene» en Instagram, Facebook y X (las que no tienen propuesta) · Mayús+R"><Ban size={14}/> Sin redes sociales</button>
+          <button type="button" {...SIN_FOCO} className="btn s" disabled={guardandoDigital || !restoLibres.length} onClick={noRestoYSiguiente}
+            title={`Marca «No tiene» en: ${restoLibres.map(etiquetaDe).join(', ') || '—'}; después guarda y pasa al siguiente · Mayús+N`}>
+            <Ban size={14}/> No tiene el resto y siguiente</button>
+        </div>
         <div className="radar-campos" role="table" aria-label="Presencia digital">
           <div className="radar-campo cab" role="row">
             <span role="columnheader">Campo</span><span role="columnheader" title="Dato recogido en el Excel original; no está verificado por el Radar">Excel original</span>
@@ -877,7 +932,12 @@ export default function RadarDigitalIT1() {
             const meta = CAMPOS_RADAR[i];
             const excel = actual.n.datosExcel[v.campo];
             const discrepa = discrepaExcel(v, excel);
-            return <div key={v.campo} role="row" className={`radar-campo e-${v.estado}${discrepa ? ' discrepa' : ''}`}>
+            const activo = v.campo === campoActivo;
+            return <div key={v.campo} role="row" aria-current={activo ? 'step' : undefined} ref={activo ? (el) => {
+                const clave = `${actual.n.id}|${v.campo}`;
+                if (el && ultimoActivo.current !== clave) { ultimoActivo.current = clave; el.scrollIntoView?.({ block: 'nearest' }); }
+              } : undefined}
+              className={`radar-campo e-${v.estado}${discrepa ? ' discrepa' : ''}${activo ? ' activo' : ''}`}>
               <span role="cell" className="radar-campo-nombre"><kbd>{i + 1}</kbd>{meta.etiqueta}</span>
               <span role="cell" className="radar-excel" title="Valor original del Excel (no se modifica)">{excelTexto(excel)}</span>
               <span role="cell" className="radar-propuesta">
@@ -980,7 +1040,7 @@ export default function RadarDigitalIT1() {
             title="Pasa al siguiente sin cambiar nada; este negocio sigue pendiente">Omitir</button>
           {actual.t.estado === 'revisado' && <button type="button" className="btn s" onClick={() => actualizar(actual.n.id, (t) => ({ ...t, estado: 'pendiente' }))}>Reabrir</button>}
           {deshacer && <button type="button" className="btn s" onClick={deshacerUltimo}><Undo2 size={14}/> Deshacer <kbd>Z</kbd></button>}
-          <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · {puedeSinEnlace && <><kbd>Mayús</kbd>+<kbd>1</kbd>–<kbd>6</kbd> sí sin enlace · </>}<kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>
+          <span className="radar-atajos"><kbd>1</kbd>–<kbd>6</kbd> confirmar o buscar · {puedeSinEnlace && <><kbd>Mayús</kbd>+<kbd>1</kbd>–<kbd>6</kbd> sí sin enlace · </>}<kbd>S</kbd>/<kbd>N</kbd> campo activo · <kbd>Mayús</kbd>+<kbd>N</kbd> resto «no» y siguiente · <kbd>R</kbd> buscar redes · <kbd>↑</kbd><kbd>↓</kbd> negocio · <kbd>G</kbd> Maps · <kbd>W</kbd> web · <kbd>I</kbd> Instagram · <kbd>F</kbd> Facebook · <kbd>Ctrl</kbd>+<kbd>V</kbd> pegar</span>
         </div>
         <p className="radar-mensaje" role="status" aria-live="polite">{deshacer?.texto ?? ''} {mensaje}</p>
         {actual.r?.avisos.length ? <p className="radar-falta">Avisos: {actual.r.avisos.join(' · ')}</p> : null}

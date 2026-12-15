@@ -165,3 +165,10 @@ details.radar-fuentes > summary { cursor: pointer; }
   .radar-oficial-barra { width: 100%; }
   .radar-acciones-cab { flex-wrap: wrap; }
 }
+
+/* Decisión rápida: campo activo que baja solo y acciones de descarte. */
+.radar-rapido { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 8px 0 4px; font-size: 13px; color: var(--tinta-2); }
+.radar-rapido > span:first-child { margin-right: auto; }
+.radar-campo.activo { box-shadow: inset 3px 0 0 #2563eb; background: #f0f6ff; }
+.radar-campo.activo.discrepa { background: #fff7ed; }
+@media (max-width: 980px) { .radar-rapido > span:first-child { flex-basis: 100%; } }

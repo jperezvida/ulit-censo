@@ -61,6 +61,8 @@ export function enlacesBusquedaRadar(negocio: Pick<NegocioPiloto,'nombre'|'direc
     instagram: g(`${nombre} instagram`),
     facebook: g(`${nombre} facebook`),
     twitter: g(`${nombre} twitter`),
+    /** Una sola búsqueda para Instagram, Facebook y X (nombre + municipio). */
+    redes: g(`"${nombre}" Medina del Campo (site:instagram.com OR site:facebook.com OR site:x.com OR site:twitter.com)`),
     especifica: {
       web: g(`"${nombre}" Medina del Campo -site:facebook.com -site:instagram.com -site:x.com -site:twitter.com`),
       instagram: g(`"${nombre}" Medina del Campo site:instagram.com`),
