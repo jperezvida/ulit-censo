@@ -37,11 +37,14 @@ Nunca modifica locales, observaciones ni ocupaciones de otras campañas.
 
 1. Instantánea de **lectura** del espacio real (fuera del repositorio).
 2. `npx tsx scripts/locales2026-plan.ts <entidades.json> <carpeta>` → `resumen.json` y `cambios.json`.
-3. `npx tsx scripts/locales2026-sql.ts <cambios.json> <carpeta> <versión>` → `parte-N.sql`.
-4. Cada parte comprueba la versión exacta del espacio (si alguien guardó algo entre medias no aplica nada),
-   que nada de lo que se crea exista ya y que cada fila siga sin local; la primera hace una copia previa
-   verificable; todas escriben con `aplicar_interno` (operación + historial por entidad) y comprueban el
-   resultado. No hay migración ni función nueva en el servidor.
+3. `npx tsx scripts/locales2026-sql.ts <carpeta> <versión>` → `aplicar.sql`: UNA operación compacta. Lleva
+   solo la «receta» (filas, calles, números de orden) con suma de control md5; el servidor construye cada
+   entidad con las mismas reglas que el dominio. Comprueba la versión exacta del espacio y la secuencia (si
+   alguien guardó algo entre medias no aplica nada), que nada de lo que se crea exista ya y que cada fila siga
+   sin local; hace una copia previa verificable; escribe con `aplicar_interno` (operación + historial por
+   entidad) y comprueba el resultado. No hay migración ni función nueva en el servidor.
+4. Antes de aplicarlo en real se ensaya en PostgreSQL local con la instantánea y se exige que el resultado sea
+   idéntico, entidad por entidad, a `cambios.json`.
 
 Las salidas contienen datos reales: **nunca** se suben al repositorio (los scripts se niegan a escribir
 dentro de él).
@@ -57,9 +60,9 @@ dentro de él).
 | Pendiente por no tener número | 1 |
 | Locales de 2026 en el mapa de la campaña | 31 → 660 |
 
-Ensayo completo en PostgreSQL local desechable con la instantánea: 2 partes aplicadas (versión 174 → 176),
-copia previa creada, la parte fuera de orden y la repetición se rechazan sin aplicar nada, 0 vínculos a
-locales de 2025.
+Ensayo en PostgreSQL local desechable con la instantánea: aplicado en una operación (versión 174 → 175), 2.703
+entidades idénticas a las calculadas por el dominio, 0 cambios fuera del plan, copia previa creada; una receta
+alterada y la repetición se rechazan sin aplicar nada.
 
 ## Pendiente
 

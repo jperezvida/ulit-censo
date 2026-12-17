@@ -65,6 +65,11 @@ function celda(r: RegistroOrigen, k: string): unknown {
   return !o || o.t === 'vacio' ? undefined : o.v;
 }
 
+/** Fecha del día (AAAA-MM-DD), como la guarda la incorporación; nunca se inventa. */
+function fechaDia(v: unknown): string | undefined {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : undefined;
+}
+
 function portalDe(r: RegistroOrigen): { numero: number; sufijo?: string } | null {
   const v = celda(r, 'numero');
   if (v && typeof v === 'object' && (v as { tipo?: string }).tipo === 'numero') {
@@ -124,7 +129,7 @@ export function conciliarCalles2026(db0: BaseDatos, campanaId: Id, correspondenc
     const portal = portalDe(r);
     const nombre = celda(r, 'nombre');
     const conNombre = !vacio && typeof nombre === 'string' && !!nombre.trim();
-    const fecha = celda(r, 'fecha');
+    const fecha = fechaDia(celda(r, 'fecha'));
     const metros = celda(r, 'fachada');
     const sufijoId = r.id.replace(/^reg-/, '');
     let negocioId: Id | null = null;
@@ -137,7 +142,7 @@ export function conciliarCalles2026(db0: BaseDatos, campanaId: Id, correspondenc
     if (db.observaciones[obsId]) throw new ErrorDominio('regla', `Ya existe la observación «${obsId}».`);
     const codigo = db.itinerarios[r.itinerarioId!]?.codigo ?? '';
     const obs: Observacion = {
-      id: obsId, campanaId, localId: null, calleId, ...(typeof fecha === 'string' && fecha ? { fecha } : {}), registrado: ahora, fuente: 'importacion', tipo: vacio ? 'vacio' : 'confirmado',
+      id: obsId, campanaId, localId: null, calleId, ...(fecha ? { fecha } : {}), registrado: ahora, fuente: 'importacion', tipo: vacio ? 'vacio' : 'confirmado',
       datos: { numero: portal?.numero ?? null, ...(portal?.sufijo ? { sufijo: portal.sufijo } : {}), ...(conNombre ? { nombre: String(nombre) } : {}), negocioId, vacio, ...(typeof metros === 'number' ? { metrosFachada: metros } : {}) },
       itinerarioId: r.itinerarioId!, registroId: r.id, orden: siguienteOrden(db),
       nota: `Itinerario ${codigo}: Excel de campo (fila ${r.fila}). Calle conciliada después de la incorporación: «${den.trim()}» → «${db.calles[calleId].nombre}» (${f.fuente}).`,

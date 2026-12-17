@@ -146,6 +146,10 @@ describe('Locales propios de 2026 (sin mezclar años)', () => {
     expect(c.observaciones).toEqual([`obs-${reg.id.replace(/^reg-/, '')}`]);
     const obs = c.db.observaciones[c.observaciones[0]];
     expect(obs).toMatchObject({ campanaId: e.campanaId, calleId: olmo.id, localId: null, registroId: reg.id, itinerarioId: e.its.IT3, verificacion: 'pendiente' });
+    // Misma forma que las observaciones de la incorporación (fecha del día, sin hora).
+    const hermana = Object.values(e.db.observaciones).find((o) => o.itinerarioId === e.its.IT3 && o.fecha)!;
+    expect(obs.fecha).toBe(hermana.fecha);
+    expect(obs.fecha).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // Repetir no duplica nada.
     const otra = conciliarCalles2026(c.db, e.campanaId, [{ denominacion: literal, calleId: olmo.id }], firma(e));
     expect(otra.aliasCreados).toEqual([]);
