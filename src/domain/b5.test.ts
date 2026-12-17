@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { C25_SINT, C26_SINT, escenarioOficina } from '../data/escenarioOficina';
 import { ErrorDominio, kNC, kRev, type BaseDatos } from './db';
 import { indiceObservaciones, indiceOcupaciones, ocupacionEn } from './consultas';
-import { aprobar, editarNegocio, filasOficina, motivoNoAprobable, resumenDeFilas, type FilaOficina } from './oficina';
+import { aprobar, editarNegocio, filasOficina, motivoNoAprobable, posibleDuplicado, resumenDeFilas, type FilaOficina } from './oficina';
 import { franquiciaAnterior, franquiciaEn, partirDeFranquiciaAnterior, registrarFranquicia, revisionFranquicia } from './franquicias';
 import { motivoNoHeredable, partirDe2025 } from './herencia';
 import { ejecutarAccionMasiva, planAccionMasiva } from './acciones';
@@ -347,4 +347,14 @@ describe('B5 · Rendimiento', () => {
     expect(tClasif).toBeLessThan(5000);
     expect(tHerencia).toBeLessThan(10000);
   }, 60000);
+});
+
+describe('posibles duplicados en el mismo portal', () => {
+  it('no marca negocios distintos del mismo número; sí nombres parecidos o dos vacíos', () => {
+    expect(posibleDuplicado({ nombre: 'Panadería Sintética', vacio: false }, { nombre: 'Farmacia Inventada', vacio: false })).toBe(false);
+    expect(posibleDuplicado({ nombre: 'Panadería Sintética', vacio: false }, { nombre: 'PANADERIA SINTETICA S.L.', vacio: false })).toBe(true);
+    expect(posibleDuplicado({ nombre: 'Vacío', vacio: true }, { nombre: 'Vacío', vacio: true })).toBe(true);
+    expect(posibleDuplicado({ nombre: 'Vacío', vacio: true }, { nombre: 'Tienda', vacio: false })).toBe(false);
+    expect(posibleDuplicado({ nombre: '', vacio: false }, { nombre: '', vacio: false })).toBe(false);
+  });
 });

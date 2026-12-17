@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { useStore } from './store';
 import type { BaseDatos } from '../domain/db';
 import type { Id, Rol } from '../domain/types';
+import type { CambioDigitalReal } from './revisionDigitalReal';
 import type { CambioRevisionGeneralReal } from './revisionGeneralReal';
 import type { CambioCategoriaIT1 } from './categoriaIT1Real';
 import type { DecisionCategoriaIT1, EstadoColaCategoriaIT1 } from './colaCategoriaIT1';
@@ -38,6 +39,7 @@ export interface FuenteOficina {
   estadoColaFranquiciaIT1?: EstadoColaFranquiciaIT1;
   encolarFranquiciaIT1?: (decision: DecisionFranquiciaIT1) => boolean;
   reintentarColaFranquiciaIT1?: () => void;
+  aplicarRevisionDigitalReal?: (cambio: CambioDigitalReal) => void;
   versionReal?: number;
 }
 

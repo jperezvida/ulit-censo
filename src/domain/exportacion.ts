@@ -66,7 +66,12 @@ export function filasExport(db: BaseDatos, campanaId: Id, filtro: FiltroExport =
 
 /** CSV compatible con Excel en español: separador «;», BOM UTF-8 y comillas cuando hace falta. */
 export function aCSV(filas: Record<string, string>[], columnas: readonly string[] = COLUMNAS_TRADICIONALES): string {
-  const esc = (v: string) => (/[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const esc = (bruto: string) => {
+    // Inyección de fórmulas (CSV injection): un texto que empieza por = + - @ se abre como fórmula en Excel.
+    // Los números negativos se dejan tal cual.
+    const v = /^[=+@\t\r]/.test(bruto) || (/^-/.test(bruto) && !/^-\d+([.,]\d+)?$/.test(bruto)) ? `'${bruto}` : bruto;
+    return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
   return '﻿' + [columnas.join(';'), ...filas.map((f) => columnas.map((c) => esc(f[c] ?? '')).join(';'))].join('\r\n');
 }
 

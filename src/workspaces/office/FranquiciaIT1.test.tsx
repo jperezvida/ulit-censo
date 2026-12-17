@@ -74,6 +74,12 @@ beforeEach(()=>{
 
 describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
   it('Enter confirma el valor del Excel y Supr rechaza: ese negocio pasa a nuevos',async()=>{
+    // El rechazo pasa al paso 2 ANTES de que el servidor lo confirme. Se retiene esa confirmación para que la
+    // prueba no dependa de la velocidad de la máquina (antes fallaba con la suite en paralelo).
+    let liberar!:()=>void;
+    const ack=new Promise<void>((r)=>{ liberar=r; });
+    const base=vi.mocked(guardarFranquiciaIT1).getMockImplementation()!;
+    vi.mocked(guardarFranquiciaIT1).mockImplementation(async(d,v)=>{ if(d.accion==='rechazar') await ack; return base(d,v); });
     render(<Pantalla/>);
     await waitFor(()=>expect(screen.getByRole('button',{name:/Correcto/})).toBeEnabled());
     expect(screen.getByText('Farmacia Ficticia')).toBeInTheDocument();
@@ -82,8 +88,16 @@ describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
     fireEvent.keyDown(document.body,{key:'Delete'});
     await waitFor(()=>expect(screen.getByRole('button',{name:/Completar franquicias/})).toHaveTextContent('2 pendientes'));
     fireEvent.click(screen.getByRole('button',{name:/Completar franquicias/}));
-    expect(screen.getByText('Panadería Ficticia')).toBeInTheDocument();
-    expect(document.activeElement).toHaveAttribute('aria-label','Paso 2 · Completar');
+    const ficha=screen.getByRole('region',{name:'Paso 2 · Completar'});
+    expect(within(ficha).getByRole('heading',{level:2})).toHaveTextContent('Panadería Ficticia');
+    expect(document.activeElement).toBe(ficha);
+    // Mientras el rechazo está «por guardar», no se puede decidir de nuevo sobre ese negocio.
+    expect(within(ficha).getByText('Por guardar en el servidor')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!,{key:'Delete'});
+    expect(guardarFranquiciaIT1).not.toHaveBeenCalledWith(expect.objectContaining({accion:'resolver'}),expect.any(Number));
+    // Confirmado por el servidor: ya se puede completar.
+    liberar();
+    await waitFor(()=>expect(within(ficha).getByText('Una cadena comercial no siempre es franquicia')).toBeInTheDocument());
     fireEvent.keyDown(document.activeElement!,{key:'Delete'});
     await waitFor(()=>expect(guardarFranquiciaIT1).toHaveBeenCalledWith(
       {accion:'resolver',ids:['reg-22'],respuesta:'no'},expect.any(Number)));

@@ -444,6 +444,38 @@ export interface RegistroOrigen {
 /** Revisión explícita de franquicia por FILA del Excel operativo, sin vincularla a un local.
  * «aceptada» confirma el 0/1 original, «rechazada» queda pendiente, «corregida» fija Sí/No.
  * Una confirmación masiva deja la misma traza individual que una pulsación de Enter. */
+/** Confirmaciones humanas de presencia digital por fila de Excel, no por local físico. */
+export type CampoDigitalRegistro = 'web' | 'googleBusiness' | 'instagram' | 'facebook' | 'twitter' | 'ventaOnline';
+export interface DecisionDigitalRegistro {
+  valor: 'si' | 'no';
+  /** Enlace comprobado. Un «sí» sin enlace es una confirmación humana sin URL (servidor ≥ 0019). */
+  url?: string;
+  /** «busqueda»: búsqueda pública de Google Maps confirmada a mano, no un enlace directo a la ficha. */
+  tipo?: 'busqueda';
+}
+export interface RectificacionDigitalRegistro {
+  campo: CampoDigitalRegistro;
+  anterior: DecisionDigitalRegistro;
+  /** null: decisión retirada (vuelve a pendiente; nunca se convierte en «no»). */
+  nueva: DecisionDigitalRegistro | null;
+  motivo: string;
+  porId: Id;
+  fecha: string;
+}
+export interface RevisionDigitalRegistro {
+  id: Id;
+  registroId: Id;
+  campanaId: Id;
+  identidad: { nombre: string; direccion: string; numero: string };
+  decisiones: Partial<Record<CampoDigitalRegistro, DecisionDigitalRegistro>>;
+  porId: Id;
+  fecha: string;
+  /** Rastro de rectificaciones supervisadas (0019). */
+  rectificaciones?: RectificacionDigitalRegistro[];
+  /** Revisiones de ocupantes o identidades anteriores del mismo registro (0019); nunca se reutilizan. */
+  anteriores?: Omit<RevisionDigitalRegistro, 'anteriores'>[];
+}
+
 export interface RevisionFranquiciaRegistro {
   id: Id;
   registroId: Id;
