@@ -432,3 +432,24 @@ describe('Categorización · otros itinerarios',()=>{
     expect(within(paso1()).getByRole('button',{name:/Correcta/})).toBeDisabled();
   });
 });
+
+/** Aviso, no bloqueo: la Fase 1 sin resolver se señala con enlace a la Revisión general filtrada. */
+describe('Categorización · aviso de Fase 1 pendiente',()=>{
+  beforeEach(()=>{
+    vi.clearAllMocks();
+    vi.mocked(capacidadCategoriaIT1).mockResolvedValue({habilitada:true,alcance:'it1-categorias-supervisadas',todosItinerarios:true});
+  });
+  it('sin incidencias no avisa',()=>{
+    render(<Pantalla/>);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+  it('LV=1 con nombre: avisa, enlaza a la Revisión general del itinerario y no bloquea',async()=>{
+    const conIncidencia=()=>{ const db=fixture(); db.registros.r3.datos['Nombre del negocio']='Bar que sigue abierto'; return db; };
+    render(<Pantalla inicial={conIncidencia}/>);
+    const aviso=screen.getByRole('note');
+    expect(aviso).toHaveTextContent('IT1 tiene 1 incidencia de la Revisión general (Fase 1) sin resolver.');
+    expect(within(aviso).getByRole('link',{name:/Abrir la Revisión general de IT1/})).toHaveAttribute('href','/oficina/revision-general?it=IT1');
+    await listo();
+    expect(within(paso1()).getByRole('button',{name:/Correcta/})).toBeEnabled();
+  });
+});

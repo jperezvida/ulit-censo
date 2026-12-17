@@ -14,7 +14,8 @@ import {
 import { sugerirPorNombre } from '../../domain/buscador';
 import { ID_CATALOGO_2026 } from '../../domain/catalogo2026';
 import { BuscadorClasificacion, type Eleccion } from './BuscadorClasificacion';
-import { SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
+import { AvisoFase1Pendiente, SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
+import { auditarRevisionGeneral } from '../../domain/revisionGeneral';
 import '../../styles/categoria-it1.css';
 
 type Paso = 1 | 2;
@@ -47,9 +48,12 @@ export default function CategoriaIT1() {
   const todas = useMemo(() => campana ? prepararRevisionCategoriaIT1(db, campana.id) : [], [db, campana?.id]);
   const codigos = useMemo(() => todas.map((f) => f.fila.itinerario), [todas]);
   const sel = useItinerarioRevision(codigos);
+  // Fase 1 sin resolver en este itinerario: avisar (sin bloquear) antes de revisar aquí.
+  const fase1 = useMemo(() => campana ? auditarRevisionGeneral(db, campana.id).filas
+    .filter((f) => f.itinerario === sel.actual && f.incidencias.length).length : 0, [db, campana?.id, sel.actual]);
   // `key`: al cambiar de itinerario no se arrastran historial, saltos ni ficha abierta.
   return <CategoriaItinerario key={sel.actual} itinerario={sel.actual}
-    selector={<SelectorItinerario {...sel} />} />;
+    selector={<><SelectorItinerario {...sel} /><AvisoFase1Pendiente itinerario={sel.actual} pendientes={fase1} /></>} />;
 }
 
 function CategoriaItinerario({ itinerario, selector }: { itinerario: string; selector: ReactNode }) {

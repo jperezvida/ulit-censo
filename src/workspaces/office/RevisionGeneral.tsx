@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
@@ -35,7 +35,9 @@ export default function RevisionGeneral() {
   const resultado = useMemo(() => campana ? auditarRevisionGeneral(db, campana.id) : null, [db, campana?.id]);
   const [filtro, setFiltro] = useState<Filtro>('incidencias');
   const [busqueda, setBusqueda] = useState('');
-  const [itinerarioFiltro, setItinerarioFiltro] = useState('');
+  // Desde Categorización/Franquicias se llega ya filtrado (?it=IT2).
+  const [parametros] = useSearchParams();
+  const [itinerarioFiltro, setItinerarioFiltro] = useState(() => parametros.get('it')?.slice(0, 80) ?? '');
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
   const [limite, setLimite] = useState(80);
   /** Conserva la secuencia original durante esta tanda, incluso tras resolver incidencias. */
@@ -63,9 +65,11 @@ export default function RevisionGeneral() {
   ];
 
   const itinerarios = [...new Set(resultado.filas.map((f) => f.itinerario))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+  // Un ?it= que no existe no deja la bandeja vacía: se muestran todos.
+  const itFiltro = itinerarios.includes(itinerarioFiltro) ? itinerarioFiltro : '';
   const texto = busqueda.trim().toLocaleLowerCase('es');
   const filtradas = resultado.filas.filter((f) =>
-    (!itinerarioFiltro || f.itinerario === itinerarioFiltro)
+    (!itFiltro || f.itinerario === itFiltro)
     && (filtro === 'incidencias' ? f.incidencias.length > 0
       : filtro === 'corregidos' ? !!f.correccion
         : filtro === 'vacios' ? f.estado === 'vacio' : f.estado === 'ocupado')
@@ -144,7 +148,7 @@ export default function RevisionGeneral() {
         </button>)}
       </div>
       {itinerarios.length > 1 && <select className="input rg-itinerario" aria-label="Filtrar por itinerario"
-        disabled={guardandoRegistro} value={itinerarioFiltro}
+        disabled={guardandoRegistro} value={itFiltro}
         onChange={(e) => { setItinerarioFiltro(e.target.value); reiniciarRecorrido(); }}>
         <option value="">Todos los itinerarios</option>
         {itinerarios.map((codigo) => <option key={codigo} value={codigo}>{codigo} · {resultado.filas.filter((f) => f.itinerario === codigo && f.incidencias.length).length} con incidencias</option>)}

@@ -195,3 +195,13 @@ describe('Franquicias · otros itinerarios',()=>{
     expect(screen.queryByText('Ferretería de IT2')).not.toBeInTheDocument();
   });
 });
+
+describe('Franquicias · aviso de Fase 1 pendiente',()=>{
+  it('avisa del itinerario elegido con enlace filtrado',()=>{
+    const conIncidencia=()=>{ const db=fixture(); db.registros['reg-44'].datos['Nombre del negocio']='Tienda anterior'; return db; };
+    render(<Pantalla inicial={conIncidencia}/>);
+    const aviso=screen.getByRole('note');
+    expect(aviso).toHaveTextContent('IT1 tiene 1 incidencia');
+    expect(within(aviso).getByRole('link')).toHaveAttribute('href','/oficina/revision-general?it=IT1');
+  });
+});
