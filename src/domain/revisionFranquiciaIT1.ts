@@ -20,11 +20,14 @@ export const interpretarFranquiciaExcel = (valor: string): 'si' | 'no' | null =>
   return null;
 };
 
-/** Las casillas sin dato (o con valores ajenos a 0/1) NO significan «No». */
-export function prepararFranquiciasIT1(db: BaseDatos, campanaId: string): FilaFranquiciaIT1[] {
+/**
+ * Las casillas sin dato (o con valores ajenos a 0/1) NO significan «No».
+ * `itinerario` (código) limita a uno; sin él, todos los itinerarios de 2026.
+ */
+export function prepararFranquiciasIT1(db: BaseDatos, campanaId: string, itinerario?: string): FilaFranquiciaIT1[] {
   if (db.campanas[campanaId]?.anio !== 2026) return [];
   return auditarRevisionGeneral(db, campanaId).filas
-    .filter((f) => f.itinerario === 'IT1' && f.estado === 'ocupado')
+    .filter((f) => !!f.registro.itinerarioId && (!itinerario || f.itinerario === itinerario) && f.estado === 'ocupado')
     .map((fila) => {
       const excel = datoRevisionGeneral(fila.registro, 'franquicia', fila.correccion?.valores).trim();
       const propuesta = interpretarFranquiciaExcel(excel);

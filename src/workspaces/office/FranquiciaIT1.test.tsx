@@ -6,6 +6,7 @@ import { baseVacia, type BaseDatos } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import { crearColaFranquiciaIT1, type EstadoColaFranquiciaIT1 } from '../../store/colaFranquiciaIT1';
 import { guardarFranquiciaIT1, type CambioFranquiciaIT1 } from '../../store/franquiciaIT1Real';
+import { capacidadFranquiciaIT1 } from '../../store/franquiciaIT1Real';
 import FranquiciaIT1 from './FranquiciaIT1';
 
 vi.mock('../../store/franquiciaIT1Real',()=>({
@@ -34,7 +35,7 @@ function fixture(){
       'Local Vacío':vacio?'1':'0','Franquicia':valor,Dirección:'Calle Ficticia',Num:'2'}};
   return db;
 }
-function Pantalla({inicial=fixture}:{inicial?:()=>BaseDatos}){
+function Pantalla({inicial=fixture,ruta='/'}:{inicial?:()=>BaseDatos;ruta?:string}){
   const [db,setDb]=useState(inicial);
   const [version,setVersion]=useState(20);
   const [estadoColaFranquiciaIT1,setEstadoColaFranquiciaIT1]=useState<EstadoColaFranquiciaIT1>({pendientes:[],error:''});
@@ -56,11 +57,12 @@ function Pantalla({inicial=fixture}:{inicial?:()=>BaseDatos}){
     soloLectura:true,aplicar:()=>false,versionReal:version,
     estadoColaFranquiciaIT1,encolarFranquiciaIT1:encolar,
     reintentarColaFranquiciaIT1:()=>colaRef.current?.reintentar(),
-  }}><MemoryRouter><FranquiciaIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
+  }}><MemoryRouter initialEntries={[ruta]}><FranquiciaIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
 }
 
 beforeEach(()=>{
   vi.clearAllMocks();
+  vi.mocked(capacidadFranquiciaIT1).mockResolvedValue({habilitada:true});
   vi.mocked(guardarFranquiciaIT1).mockImplementation(async(decision,version)=>({
     version:version+1,accion:decision.accion,
     revisiones:decision.ids.map(id=>({
@@ -153,7 +155,7 @@ describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
     await waitFor(()=>expect(screen.getByRole('button',{name:/Aceptar todas las respuestas existentes/})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:/Aceptar todas las respuestas existentes/}));
     expect(guardarFranquiciaIT1).not.toHaveBeenCalled();
-    expect(screen.getByText(/se aceptarán las 2 respuestas/i)).toBeInTheDocument();
+    expect(screen.getByText(/se aceptarán 2 respuestas/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:/Sí, dar las 2 por correctas/}));
     await waitFor(()=>expect(guardarFranquiciaIT1).toHaveBeenCalledWith(
       {accion:'aceptar-todas',ids:['reg-11','reg-22']},20));
@@ -161,5 +163,35 @@ describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
     fireEvent.click(screen.getByRole('button',{name:/Completar franquicias/}));
     expect(screen.getByText('Peluquería Ficticia')).toBeInTheDocument();
     expect(screen.getByRole('status',{name:'Estado del guardado'})).toHaveTextContent('1 pendientes por decidir');
+  });
+});
+
+/** Mismo flujo para el resto de itinerarios; el servidor decide si ya los acepta (0020). */
+describe('Franquicias · otros itinerarios',()=>{
+  const conIT2=()=>{
+    const db=fixture();
+    db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
+    db.importaciones.imp2={...db.importaciones.imp,id:'imp2',archivo:'IT2.xlsx'};
+    db.registros['reg-55']={...db.registros['reg-11'],id:'reg-55',importacionId:'imp2',itinerarioId:'it2',fila:55,
+      datos:{...db.registros['reg-11'].datos,'Nombre del negocio':'Ferretería de IT2'}};
+    return db;
+  };
+  it('?it=IT2 muestra solo ese itinerario y, sin 0020, no deja guardar',async()=>{
+    render(<Pantalla inicial={conIT2} ruta="/?it=IT2"/>);
+    expect(screen.getByRole('combobox',{name:'Itinerario'})).toHaveValue('IT2');
+    expect(screen.getByText('Ferretería de IT2')).toBeInTheDocument();
+    expect(screen.queryByText('Farmacia Ficticia')).not.toBeInTheDocument();
+    expect(await screen.findByText(/solo acepta IT1: falta activar la revisión de IT2/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:/Correcto/})).toBeDisabled();
+  });
+  it('con 0020 guarda en IT2 y cambiar a IT1 no arrastra la ficha',async()=>{
+    vi.mocked(capacidadFranquiciaIT1).mockResolvedValue({habilitada:true,todosItinerarios:true});
+    render(<Pantalla inicial={conIT2} ruta="/?it=IT2"/>);
+    await waitFor(()=>expect(screen.getByRole('button',{name:/Correcto/})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:/Correcto/}));
+    await waitFor(()=>expect(guardarFranquiciaIT1).toHaveBeenCalledWith({accion:'aceptar',ids:['reg-55']},20));
+    fireEvent.change(screen.getByRole('combobox',{name:'Itinerario'}),{target:{value:'IT1'}});
+    expect(await screen.findByText('Farmacia Ficticia')).toBeInTheDocument();
+    expect(screen.queryByText('Ferretería de IT2')).not.toBeInTheDocument();
   });
 });

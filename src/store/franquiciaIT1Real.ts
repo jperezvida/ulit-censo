@@ -11,7 +11,11 @@ export interface CambioFranquiciaIT1 {
   accion: DecisionFranquiciaIT1['accion'];
   revisiones: RevisionFranquiciaRegistro[];
 }
-export interface CapacidadFranquiciaIT1 { habilitada: boolean; motivo?: string; }
+export interface CapacidadFranquiciaIT1 {
+  habilitada: boolean; motivo?: string;
+  /** El servidor (0020) acepta cualquier itinerario abierto de 2026; sin ello, solo IT1. */
+  todosItinerarios?: boolean;
+}
 
 export async function capacidadFranquiciaIT1(): Promise<CapacidadFranquiciaIT1> {
   const cliente = clienteServidor();
@@ -23,9 +27,10 @@ export async function capacidadFranquiciaIT1(): Promise<CapacidadFranquiciaIT1> 
   if (error) return { habilitada:false, motivo:['PGRST202','42883'].includes(error.code ?? '')
     ? 'La revisión de franquicias aún no está instalada en el servidor (0017).'
     : 'No se pudo comprobar la autorización de franquicias.' };
-  const r = data as { habilitada?: boolean; alcance?: string } | null;
+  const r = data as { habilitada?: boolean; alcance?: string; todosItinerarios?: boolean } | null;
   return r?.habilitada && r.alcance === 'it1-franquicias-supervisadas'
-    ? { habilitada: true } : { habilitada:false, motivo:'Permiso de franquicias no verificable.' };
+    ? { habilitada: true, todosItinerarios: r.todosItinerarios === true }
+    : { habilitada:false, motivo:'Permiso de franquicias no verificable.' };
 }
 
 export async function guardarFranquiciaIT1(

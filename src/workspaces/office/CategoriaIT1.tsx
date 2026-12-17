@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, SkipForward, XCircle } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
+import { estaBloqueado } from '../../domain/bloqueo';
 import { capacidadCategoriaIT1, type CapacidadCategoriaIT1 } from '../../store/categoriaIT1Real';
 import type { DecisionCategoriaIT1 } from '../../store/colaCategoriaIT1';
 import {
@@ -13,6 +14,7 @@ import {
 import { sugerirPorNombre } from '../../domain/buscador';
 import { ID_CATALOGO_2026 } from '../../domain/catalogo2026';
 import { BuscadorClasificacion, type Eleccion } from './BuscadorClasificacion';
+import { SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
 import '../../styles/categoria-it1.css';
 
 type Paso = 1 | 2;
@@ -42,9 +44,21 @@ function estadoFila(f: FilaPasoCategoria): { texto: string; clase: string } | nu
  */
 export default function CategoriaIT1() {
   const { db, campana } = useContexto();
+  const todas = useMemo(() => campana ? prepararRevisionCategoriaIT1(db, campana.id) : [], [db, campana?.id]);
+  const codigos = useMemo(() => todas.map((f) => f.fila.itinerario), [todas]);
+  const sel = useItinerarioRevision(codigos);
+  // `key`: al cambiar de itinerario no se arrastran historial, saltos ni ficha abierta.
+  return <CategoriaItinerario key={sel.actual} itinerario={sel.actual}
+    selector={<SelectorItinerario {...sel} />} />;
+}
+
+function CategoriaItinerario({ itinerario, selector }: { itinerario: string; selector: ReactNode }) {
+  const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const filas = useMemo(() => campana ? prepararRevisionCategoriaIT1(db, campana.id) : [],
-    [db, campana?.id]);
+  const filas = useMemo(() => campana && itinerario ? prepararRevisionCategoriaIT1(db, campana.id, itinerario) : [],
+    [db, campana?.id, itinerario]);
+  const itId = filas[0]?.fila.registro.itinerarioId;
+  const cerrado = !!itId && estaBloqueado(db, itId);
   const frecuentes = useMemo(() => categoriasFrecuentes(filas), [filas]);
   const cola = fuente?.estadoColaCategoriaIT1?.pendientes ?? SIN_COLA;
   const errorCola = fuente?.estadoColaCategoriaIT1?.error ?? '';
@@ -93,7 +107,10 @@ export default function CategoriaIT1() {
   const enHistorial = !!idVisto && porId.has(idVisto);
   const motivoBloqueo = errorCola ? 'El guardado está detenido: reintenta antes de seguir decidiendo.'
     : !fuente?.encolarCategoriaIT1 || !capacidad.habilitada
-      ? capacidad.motivo || 'El guardado no está autorizado por el servidor.' : '';
+      ? capacidad.motivo || 'El guardado no está autorizado por el servidor.'
+      : cerrado ? `${itinerario} tiene la revisión cerrada: reábrelo con un motivo para corregir.`
+      : itinerario !== 'IT1' && !capacidad.todosItinerarios
+        ? `El servidor aún solo acepta IT1: falta activar la revisión de ${itinerario} (migración 0020).` : '';
 
   const idFicha2 = paso === 2 ? actual?.fila.id : undefined;
   /** Categoría del Excel rechazada para esta ficha: no se vuelve a proponer marcada. */
@@ -232,8 +249,9 @@ export default function CategoriaIT1() {
   return <main className="pagina categoria-it1">
     <header className="categoria-cab">
       <Link to="/oficina" className="btn s fantasma"><ArrowLeft size={15}/> Volver a Oficina</Link>
-      <span className="rotulo">Oficina · IT1 · Fase 3</span>
+      <span className="rotulo">Oficina · {itinerario} · Fase 3</span>
       <h1>Categorización de negocios</h1>
+      {selector}
     </header>
 
     <div className="categoria-resumen" role="status" aria-label="Estado del guardado">
@@ -282,7 +300,7 @@ export default function CategoriaIT1() {
       </div> : <>
         <div className="categoria-negocio">
           <div>
-            <small>IT1 · fila {actual.fila.registro.fila}{enHistorial ? ' · ya revisado en esta sesión' : ''}</small>
+            <small>{itinerario} · fila {actual.fila.registro.fila}{enHistorial ? ' · ya revisado en esta sesión' : ''}</small>
             <h2>{actual.fila.nombre || 'Negocio sin identificar'}</h2>
             <p>{actual.fila.direccion}, {actual.fila.numero}</p>
           </div>

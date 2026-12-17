@@ -38,11 +38,14 @@ export function categoriaTexto(v: ValoresCategoria): string {
     .filter((x) => x.trim()).join(' › ') || 'Sin categorización';
 }
 
-/** Solo IT1 2026; incluye TODAS las filas ocupadas sin depender de vínculos físicos. */
-export function prepararRevisionCategoriaIT1(db: BaseDatos, campanaId: string): FilaCategoriaIT1[] {
+/**
+ * Solo 2026; incluye TODAS las filas ocupadas sin depender de vínculos físicos.
+ * `itinerario` (código, p. ej. «IT3») limita a uno; sin él, todos los itinerarios.
+ */
+export function prepararRevisionCategoriaIT1(db: BaseDatos, campanaId: string, itinerario?: string): FilaCategoriaIT1[] {
   if (db.campanas[campanaId]?.anio !== 2026) return [];
   return auditarRevisionGeneral(db, campanaId).filas
-    .filter((f) => f.itinerario === 'IT1' && f.estado === 'ocupado')
+    .filter((f) => !!f.registro.itinerarioId && (!itinerario || f.itinerario === itinerario) && f.estado === 'ocupado')
     .map((fila) => {
       const revision = db.revisionesCategoriaRegistros?.[fila.id];
       const vigente = revision?.campanaId === campanaId ? revision : undefined;

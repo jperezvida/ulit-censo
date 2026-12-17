@@ -53,7 +53,7 @@ export default function PanelItinerarios() {
 
       <div className="ofi-tarjetas">
         {its.map((r) => (
-          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onCategorizarIT1={() => nav('/oficina/categoria-it1')} onFranquiciaIT1={() => nav('/oficina/franquicia-it1')} onRadarDigitalIT1={() => nav(`/oficina/radar-digital-it1?it=${encodeURIComponent(r.codigo)}`)} />
+          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onCategorizarIT1={() => nav(`/oficina/categoria-it1?it=${encodeURIComponent(r.codigo)}`)} onFranquiciaIT1={() => nav(`/oficina/franquicia-it1?it=${encodeURIComponent(r.codigo)}`)} onRadarDigitalIT1={() => nav(`/oficina/radar-digital-it1?it=${encodeURIComponent(r.codigo)}`)} />
         ))}
       </div>
 
@@ -106,9 +106,7 @@ function TarjetaItinerario({ r, quien, onAbrir, onCategorizarIT1, onFranquiciaIT
             onClick={() => onAbrir('?tarea=categorizacion&filtro=pendientes')}>Ver seguimiento de locales</button>
         </div>
       </> : <Progreso titulo="Categorización" c={r.categorizacion} icono={<Tags size={13} />}
-        onClick={() => r.codigo === 'IT1'
-          ? onCategorizarIT1()
-          : onAbrir('?tarea=categorizacion&filtro=pendientes')} />}
+        onClick={() => onAbrir('?tarea=categorizacion&filtro=pendientes')} />}
       {r.digitalExcel ? <>
         <Progreso titulo="Revisión digital guardada (6 campos por registro)" c={r.digitalExcel} icono={<Globe size={13}/>} onClick={onRadarDigitalIT1}/>
         <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>

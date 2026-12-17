@@ -7,6 +7,7 @@ import type { BaseDatos } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import { guardarCategoriaIT1, type CambioCategoriaIT1 } from '../../store/categoriaIT1Real';
 import { crearColaCategoriaIT1, type EstadoColaCategoriaIT1 } from '../../store/colaCategoriaIT1';
+import { capacidadCategoriaIT1 } from '../../store/categoriaIT1Real';
 import CategoriaIT1 from './CategoriaIT1';
 import { sugerirPorNombre } from '../../domain/buscador';
 import { ID_CATALOGO_2026 } from '../../domain/catalogo2026';
@@ -77,7 +78,7 @@ function celdas(v: ValoresCategoria): Record<string,string> {
 const carniceria=()=>categoriasDelCatalogo(
   OPCIONES_CATEGORIAS_2026.find((o)=>o.etiqueta.includes('Carnicería'))!.id);
 
-function Pantalla({ inicial=fixture }: { inicial?: () => BaseDatos }) {
+function Pantalla({ inicial=fixture, ruta='/' }: { inicial?: () => BaseDatos; ruta?: string }) {
   const [db,setDb]=useState(inicial);
   const [version,setVersion]=useState(20);
   const [estadoColaCategoriaIT1,setEstadoColaCategoriaIT1]=useState<EstadoColaCategoriaIT1>({
@@ -102,7 +103,7 @@ function Pantalla({ inicial=fixture }: { inicial?: () => BaseDatos }) {
     soloLectura:true,aplicar:()=>false,versionReal:version,aplicarRevisionCategoriaReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1,
     reintentarColaCategoriaIT1:()=>colaRef.current?.reintentar(),
-  }}><MemoryRouter><CategoriaIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
+  }}><MemoryRouter initialEntries={[ruta]}><CategoriaIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
 }
 
 const paso1=()=>screen.getByRole('region',{name:'Paso 1 · Validar categoría'});
@@ -389,5 +390,45 @@ describe('Oficina · categorización IT1 en dos pasos',()=>{
     fireEvent.keyDown(campo,{key:'Enter'});
     await waitFor(()=>expect(guardarCategoriaIT1).toHaveBeenCalledWith('r2',20,'corregir',
       expect.objectContaining({subgrupo:'Organismos Oficiales',actividad:'',descripcionActividad:''})));
+  });
+});
+
+/** Mismo flujo en el resto de itinerarios; el servidor decide si ya los acepta (0020). */
+describe('Categorización · otros itinerarios',()=>{
+  const conIT2=()=>{
+    const db=fixture();
+    db.itinerarios.it2={...db.itinerarios.it1,id:'it2',codigo:'IT2',nombre:'IT2'};
+    db.importaciones.imp2={...db.importaciones.imp,id:'imp2',archivo:'IT2.xlsx'};
+    db.registros.r9={...db.registros.r1,id:'r9',importacionId:'imp2',itinerarioId:'it2',fila:9,
+      datos:{...db.registros.r1.datos,'Nombre del negocio':'Talleres de IT2'}};
+    return db;
+  };
+  beforeEach(()=>{
+    vi.clearAllMocks();
+    vi.mocked(capacidadCategoriaIT1).mockResolvedValue({habilitada:true,alcance:'it1-categorias-supervisadas'});
+    vi.mocked(guardarCategoriaIT1).mockImplementation(async(registroId,version,accion,valores)=>({
+      registroId,version:version+1,revision:{id:registroId,registroId,campanaId:'c26',
+        estado:accion==='aceptar'?'aceptada':accion==='rechazar'?'rechazada':'corregida',
+        valores,porId:'responsable',fecha:'2026-11-16T10:00:00Z'}}));
+  });
+  it('?it=IT2 muestra solo ese itinerario y, sin 0020, no deja guardar',async()=>{
+    render(<Pantalla inicial={conIT2} ruta="/?it=IT2"/>);
+    expect(screen.getByRole('combobox',{name:'Itinerario'})).toHaveValue('IT2');
+    expect(within(paso1()).getByText('Talleres de IT2')).toBeInTheDocument();
+    expect(screen.queryByText('Antenas Eiras')).not.toBeInTheDocument();
+    expect(await screen.findByText(/solo acepta IT1: falta activar la revisión de IT2/)).toBeInTheDocument();
+    expect(within(paso1()).getByRole('button',{name:/Correcta/})).toBeDisabled();
+  });
+  it('con 0020 guarda en IT2; un itinerario cerrado no deja decidir',async()=>{
+    vi.mocked(capacidadCategoriaIT1).mockResolvedValue({habilitada:true,alcance:'it1-categorias-supervisadas',todosItinerarios:true});
+    const {unmount}=render(<Pantalla inicial={conIT2} ruta="/?it=IT2"/>);
+    await listo();
+    fireEvent.click(within(paso1()).getByRole('button',{name:/Correcta/}));
+    await waitFor(()=>expect(guardarCategoriaIT1).toHaveBeenCalledWith('r9',20,'aceptar',expect.any(Object)));
+    unmount();
+    const cerrado=()=>{ const db=conIT2(); db.oficinaItinerarios.it2={itinerarioId:'it2',estado:'revision-cerrada',historial:[]} as never; return db; };
+    render(<Pantalla inicial={cerrado} ruta="/?it=IT2"/>);
+    expect(await screen.findByText(/IT2 tiene la revisión cerrada/)).toBeInTheDocument();
+    expect(within(paso1()).getByRole('button',{name:/Correcta/})).toBeDisabled();
   });
 });

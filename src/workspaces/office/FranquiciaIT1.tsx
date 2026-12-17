@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, XCircle, ArrowLeft, AlertTriangle } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
+import { estaBloqueado } from '../../domain/bloqueo';
 import { capacidadFranquiciaIT1, type CapacidadFranquiciaIT1 } from '../../store/franquiciaIT1Real';
 import {
   prepararFranquiciasIT1, pendientesFranquiciaIT1,
   type DecisionFranquiciaIT1,
 } from '../../domain/revisionFranquiciaIT1';
+import { SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
 import '../../styles/franquicia-it1.css';
 
 const SIN_COLA: DecisionFranquiciaIT1[] = [];
@@ -16,8 +18,21 @@ const respuestaTexto = (v: 'si' | 'no' | null | undefined) => v === 'si' ? 'Sí'
 
 export default function FranquiciaIT1() {
   const { db, campana } = useContexto();
+  const todas = useMemo(() => campana ? prepararFranquiciasIT1(db, campana.id) : [], [db, campana?.id]);
+  const codigos = useMemo(() => todas.map((f) => f.fila.itinerario), [todas]);
+  const sel = useItinerarioRevision(codigos);
+  // `key`: al cambiar de itinerario no se arrastran saltos, búsqueda ni ficha abierta.
+  return <FranquiciaItinerario key={sel.actual} itinerario={sel.actual}
+    selector={<SelectorItinerario {...sel} />} />;
+}
+
+function FranquiciaItinerario({ itinerario, selector }: { itinerario: string; selector: ReactNode }) {
+  const { db, campana } = useContexto();
   const fuente = useFuenteOficina();
-  const filas = useMemo(() => campana ? prepararFranquiciasIT1(db, campana.id) : [], [db, campana?.id]);
+  const filas = useMemo(() => campana && itinerario ? prepararFranquiciasIT1(db, campana.id, itinerario) : [],
+    [db, campana?.id, itinerario]);
+  const itId = filas[0]?.fila.registro.itinerarioId;
+  const cerrado = !!itId && estaBloqueado(db, itId);
   const cola = fuente?.estadoColaFranquiciaIT1?.pendientes ?? SIN_COLA;
   const errorCola = fuente?.estadoColaFranquiciaIT1?.error ?? '';
   const vistas = useMemo(() => pendientesFranquiciaIT1(filas, cola), [filas, cola]);
@@ -53,7 +68,10 @@ export default function FranquiciaIT1() {
   const actual = vistas.find((f) => f.fila.id === viendo) ?? pendientes[0];
   const motivoBloqueo = errorCola ? 'Guardado detenido: reintenta para continuar.'
     : !fuente?.encolarFranquiciaIT1 || !capacidad.habilitada
-      ? capacidad.motivo || 'El servidor no autorizó esta operación.' : '';
+      ? capacidad.motivo || 'El servidor no autorizó esta operación.'
+      : cerrado ? `${itinerario} tiene la revisión cerrada: reábrelo con un motivo para corregir.`
+      : itinerario !== 'IT1' && !capacidad.todosItinerarios
+        ? `El servidor aún solo acepta IT1: falta activar la revisión de ${itinerario} (migración 0020).` : '';
   const ocupados = filas.length;
   const encolar = (decision: DecisionFranquiciaIT1) => {
     if (motivoBloqueo) { setError(motivoBloqueo); return false; }
@@ -80,7 +98,8 @@ export default function FranquiciaIT1() {
     encolar({ accion, ids:[actual.fila.id], ...(respuesta ? { respuesta } : {}) });
   };
   const confirmarTodas = () => {
-    const ids = pendientes1.filter((f) => !f.enCola && !f.revision).map((f) => f.fila.id);
+    // El servidor admite hasta 200 por operación: el resto se confirma pulsando otra vez.
+    const ids = pendientes1.filter((f) => !f.enCola && !f.revision).map((f) => f.fila.id).slice(0, 200);
     if (!ids.length) { setConfirmandoTodas(false); return; }
     if (encolar({ accion:'aceptar-todas', ids })) {
       setConfirmandoTodas(false);
@@ -120,8 +139,9 @@ export default function FranquiciaIT1() {
   return <main className="pagina franquicia-it1">
     <header className="franquicia-cabecera">
       <Link to="/oficina" className="btn s fantasma"><ArrowLeft size={15}/> Volver a Oficina</Link>
-      <span className="rotulo">Oficina · IT1 · Fase 3</span>
+      <span className="rotulo">Oficina · {itinerario} · Fase 3</span>
       <h1>Revisión de franquicias</h1>
+      {selector}
       <p>Primero confirma los valores del Excel. Después completa los que faltan o has rechazado.</p>
     </header>
 
@@ -220,11 +240,11 @@ export default function FranquiciaIT1() {
               onClick={()=>setConfirmandoTodas(true)}>Aceptar todas las respuestas existentes</button>
             <p>Solo confirma los valores 0/1 del Excel. Los que están en blanco seguirán pendientes.</p>
           </> : <div className="franquicia-confirmar-todas" role="group" aria-label="Confirmar todas las propuestas">
-            <p><strong>Confirmación masiva.</strong> Se aceptarán las {pendientes1.length} respuestas 0/1 existentes del Excel aún sin revisar.
+            <p><strong>Confirmación masiva.</strong> Se aceptarán {Math.min(pendientes1.length, 200)} respuestas 0/1 existentes del Excel aún sin revisar{pendientes1.length > 200 ? ` (de ${pendientes1.length}; el resto, en otra tanda)` : ''}.
               Cada decisión quedará registrada en el servidor. Los datos vacíos seguirán pendientes. ¿Confirmas?</p>
             <div className="franquicia-confirmar-botones">
               <button type="button" className="btn primario" disabled={!!motivoBloqueo || totalPorGuardar>0}
-                onClick={confirmarTodas}>Sí, dar las {pendientes1.length} por correctas</button>
+                onClick={confirmarTodas}>Sí, dar las {Math.min(pendientes1.length, 200)} por correctas</button>
               <button type="button" className="btn" onClick={()=>setConfirmandoTodas(false)}>Cancelar</button>
             </div>
           </div>}
@@ -243,7 +263,7 @@ export default function FranquiciaIT1() {
             </button>)}
         </div>
       </details>}
-      {ocupados===0 && <p className="franquicia-aviso"><AlertTriangle size={16}/> No hay negocios ocupados del IT1 en esta campaña.</p>}
+      {ocupados===0 && <p className="franquicia-aviso"><AlertTriangle size={16}/> No hay negocios ocupados de {itinerario || 'ningún itinerario'} en esta campaña.</p>}
     </div>
   </main>;
 }
