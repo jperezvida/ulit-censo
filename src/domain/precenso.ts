@@ -271,7 +271,7 @@ const CATEGORIA_OVERTURE: Record<string, string> = {
   social_or_community_service: 'Servicios sociales', animal_or_pet_service: 'Mascotas y veterinaria', wellness_service: 'Bienestar', travel_service: 'Viajes',
   place_of_learning: 'Centro educativo', pharmacy_and_drug_store: 'Farmacia y droguería', design_service: 'Diseño', technical_service: 'Servicio técnico',
   taxi_or_ride_share_service: 'Taxi', bank_or_credit_union: 'Banco', attorney_or_law_firm: 'Abogados', personal_care_and_beauty_store: 'Perfumería y cosmética',
-  sport_or_fitness_facility: 'Instalación deportiva', physical_medicine_and_rehabilitation: 'Fisioterapia', wholesaler: 'Mayorista', family_service: 'Servicios familiares',
+  sport_or_fitness_facility: 'Instalación deportiva', fitness_studio: 'Estudio de fitness o yoga', physical_medicine_and_rehabilitation: 'Fisioterapia', wholesaler: 'Mayorista', family_service: 'Servicios familiares',
   flowers_and_gifts_store: 'Flores y regalos', corporate_or_business_office: 'Oficina de empresa', vehicle_parts_store: 'Recambios', arts_crafts_and_hobby_store: 'Manualidades',
   sporting_goods_store: 'Deportes', specialized_health_care: 'Salud especializada', agricultural_service: 'Servicios agrícolas', shipping_or_delivery_service: 'Mensajería',
   books_music_and_video_store: 'Librería y papelería', media_service: 'Medios de comunicación', supplier_or_distributor: 'Distribuidor', event_or_party_service: 'Eventos',

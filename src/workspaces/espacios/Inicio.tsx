@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardCheck, Smartphone, AlertTriangle, BarChart3, CalendarPlus, CheckCircle2, FileUp, ListChecks, MapPinned, Plus, Route, Search, Settings2, Undo2 } from 'lucide-react';
+import { ClipboardCheck, Smartphone, AlertTriangle, BarChart3, CalendarPlus, CheckCircle2, FileUp, ListChecks, MapPinned, Plus, Route, Search, Settings2, Store, Undo2 } from 'lucide-react';
 import { fmt } from '../../components/ui';
 import { useEspacios } from '../../store/espacios';
 import { municipioDeEspacio, personaEspacio, type TipoEspacio } from '../../domain/espacios';
@@ -218,6 +218,7 @@ function PanelItinerarios({ tipo, campana, r, onIncorporar, onIncidencias }: { t
                 {d.pendientes > 0 && <button className="btn s" onClick={() => onIncidencias(it.id)}><ListChecks size={13} /> Ver incidencias</button>}
                 {archivo && <button className="btn s" aria-expanded={abierto === it.id} onClick={() => setAbierto(abierto === it.id ? null : it.id)}>{abierto === it.id ? 'Ocultar' : 'Consultar'}</button>}
                 {tipo === 'ensayo' && Object.values(db.calles).some((c) => c.municipioId === campana.municipioId && c.segmentos.length > 0) && <Link className="btn s" to={`/espacios/ensayo/planificar/${campana.id}/${it.id}`}><MapPinned size={13} /> Planificar en mapa</Link>}
+                {(it.tramos.length > 0 || archivo) && <Link className="btn s" to={`/espacios/${tipo}/precenso/${campana.id}/${it.id}`} title="Censo anterior y negocios publicados en fuentes abiertas, calle a calle, para salir a calle"><Store size={13} /> Preparar salida</Link>}
                 {tipo === 'ensayo' && archivo && claseCampana(campana) === 'operativa' && <Link className="btn s" to={`/espacios/ensayo/oficina/${campana.id}/${it.id}`}><ClipboardCheck size={13} /> Revisar en Oficina</Link>}
                 {tipo === 'ensayo' && it.tramos.length > 0 && <Link className="btn s" to={`/espacios/ensayo/campo/${campana.id}/${it.id}`}><Smartphone size={13} /> Ver en Campo (lectura)</Link>}
               </div>

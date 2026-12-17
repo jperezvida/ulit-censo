@@ -1,0 +1,238 @@
+/* Precenso · preparación de la salida a calle */
+.pre-fuentes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pre-fuentes li {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pre-archivo {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.pre-archivo input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.pre-osm summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.pre-osm textarea {
+  width: 100%;
+  margin: 6px 0;
+}
+.pre-cifra {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: var(--radio-s, 8px);
+  border: 1px solid var(--linea, #d0d7e2);
+  background: var(--superficie-2, #f4f6fa);
+}
+.pre-cifra.on,
+.pre-cifra:hover {
+  border-color: #1d4ed8;
+  box-shadow: inset 0 0 0 1px #1d4ed8;
+}
+.pre-cifra:focus-visible {
+  outline: 2px solid #1d4ed8;
+}
+.pre-punto {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.pre-mapa {
+  position: relative;
+  height: min(52vh, 460px);
+  min-height: 300px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--linea, #d0d7e2);
+}
+.pre-mapa > div:first-child {
+  position: absolute;
+  inset: 0;
+}
+.pre-leyenda {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  margin: 0;
+  padding: 6px 8px;
+  list-style: none;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 8px;
+  font-size: 12px;
+  display: grid;
+  gap: 2px;
+}
+.pre-mapa-nota {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  margin: 0;
+  max-width: 260px;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 6px;
+}
+.pre-tabla .pre-grupo th {
+  text-align: left;
+  background: var(--superficie-2, #f4f6fa);
+  font-size: 13px;
+}
+.pre-tabla .pre-conf-baja td {
+  background: #fffaf0;
+}
+.pre-marca {
+  margin-left: 6px;
+  font-size: 11px;
+}
+.pre-notas {
+  max-width: 360px;
+  font-size: 12px;
+}
+.pre-pie {
+  font-size: 12px;
+  margin: 0;
+}
+.pre-hoja {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .pre-mapa {
+    height: 300px;
+  }
+  .pre-mapa-nota {
+    display: none;
+  }
+}
+
+/* Al imprimir desde «Preparar la salida» solo sale la hoja. */
+@media print {
+  body.pre-imprimible .esp-cab,
+  body.pre-imprimible .esp-banda,
+  body.pre-imprimible .barra-sup,
+  body.pre-imprimible .nav-inferior,
+  body.pre-imprimible .pre-pantalla {
+    display: none !important;
+  }
+  body.pre-imprimible .esp-cuerpo,
+  body.pre-imprimible .contenido,
+  body.pre-imprimible .salida-app {
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  body.pre-imprimible .shell {
+    display: block !important;
+    height: auto !important;
+  }
+  body.pre-imprimible .pre-hoja {
+    display: block;
+    color: #000;
+    font-size: 9.5pt;
+  }
+  .pre-hoja h1 {
+    font-size: 14pt;
+    margin: 0 0 2mm;
+  }
+  .pre-hoja-sub {
+    margin: 0 0 1.5mm;
+  }
+  .pre-hoja-calle {
+    margin-top: 4mm;
+  }
+  .pre-hoja-calle h2 {
+    font-size: 11.5pt;
+    margin: 0 0 1mm;
+    break-after: avoid;
+  }
+  .pre-hoja table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .pre-hoja th,
+  .pre-hoja td {
+    border: 0.3mm solid #555;
+    padding: 1mm 1.5mm;
+    text-align: left;
+    vertical-align: top;
+  }
+  .pre-hoja th:nth-child(1),
+  .pre-hoja td:nth-child(1) {
+    width: 10mm;
+  }
+  .pre-hoja th:nth-child(4),
+  .pre-hoja td:nth-child(4) {
+    width: 22mm;
+    white-space: nowrap;
+  }
+  .pre-hoja th:nth-child(5),
+  .pre-hoja td:nth-child(5) {
+    width: 45mm;
+  }
+  .pre-hoja th:nth-child(6),
+  .pre-hoja td:nth-child(6) {
+    width: 16mm;
+  }
+  .pre-hoja tr {
+    break-inside: avoid;
+  }
+  .pre-hoja .pre-blanco td {
+    height: 6mm;
+  }
+  .pre-casillas {
+    letter-spacing: 1.5mm;
+    color: #444;
+  }
+}
+
+/* Salida a calle en la aplicación unificada: copia acotada de las clases de
+   espacios.css / incorporacion.css / territorio.css que usa la preparación,
+   para no cargar esas hojas completas fuera de su área. */
+.salida-app .t-info { margin: 0; padding: 9px 11px; border-radius: 8px; background: var(--superficie-2); border: 1px solid var(--linea); font-size: 12.5px; color: var(--tinta-2); display: flex; gap: 8px; align-items: flex-start; }
+.salida-app .t-info > svg { flex-shrink: 0; margin-top: 1px; }
+.salida-app .t-info.ok { background: #ebf7f1; border-color: #b6e2cb; color: #0b6b47; }
+.salida-app .t-info.aviso { background: #fff7e6; border-color: #fbd9a0; color: #8a5300; }
+.salida-app .t-info.error { background: #fdeeee; border-color: #f7c1c1; color: #a51d1d; }
+.salida-app .inc-bloque { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.salida-app .inc-bloque h3 { margin: 0; font-size: 14.5px; display: flex; gap: 6px; align-items: center; }
+.salida-app .inc-bloque p { margin: 0; font-size: 13px; }
+.salida-app .inc-lista { margin: 4px 0 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.salida-app .tabla-scroll { width: 100%; overflow-x: auto; }
+.salida-app .col-ctrl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.salida-app .col-ctrl .campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.salida-app .col-ctrl .campo > span { font-size: 12.5px; font-weight: 600; }
+.salida-app .it-color { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.salida-app .ux-lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.salida-app .ux-item { border: 1px solid var(--linea); border-radius: var(--radio-s); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--superficie-2); }
+.salida-app .ux-item-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.salida-app .ux-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.salida-app .ux-cifras > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radio-s); background: var(--superficie-2); border: 1px solid var(--linea); }
+.salida-app .ux-cifras b { font-size: 22px; color: var(--navy); line-height: 1.1; }
+.salida-app .ux-cifras span { font-size: 12px; color: var(--tinta-3); }
+
+.pre-fuentes .chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; height: auto; min-height: 22px; line-height: 1.35; padding-block: 3px; }
