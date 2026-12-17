@@ -247,24 +247,22 @@ export function resumenDeFilas(filas: FilaOficina[]) {
 export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOficina[]): ResumenItinerario[] {
   const out: ResumenItinerario[] = [];
   const itinerarios = itinerariosDe(db, campanaId);
-  // La revisión IT1 se guarda POR FILA de Excel, incluso sin local vinculado. El seguimiento
-  // anterior de Oficina es POR LOCAL. Mostrar ambos, sin trasladar automáticamente estados.
-  const registrosIT1 = db.campanas[campanaId]?.anio === 2026
-    && itinerarios.some((it) => it.codigo === 'IT1')
-    ? prepararRevisionCategoriaIT1(db, campanaId) : [];
-  const categorizacionExcel: Contador | undefined = registrosIT1.length ? {
-    hechos: registrosIT1.filter((f) => f.confirmada).length,
-    pendientes: registrosIT1.filter((f) => !f.confirmada).length,
-  } : undefined;
-  const franquiciasIT1 = registrosIT1.length ? prepararFranquiciasIT1(db,campanaId) : [];
-  const franquiciasExcel: Contador | undefined = franquiciasIT1.length ? {
-    hechos: franquiciasIT1.filter((f) => f.confirmada).length,
-    pendientes: franquiciasIT1.filter((f) => !f.confirmada).length,
-  } : undefined;
+  // Categorías y franquicias se revisan POR FILA de Excel, incluso sin local vinculado. El
+  // seguimiento anterior de Oficina es POR LOCAL. Mostrar ambos, sin trasladar estados.
+  const es2026 = db.campanas[campanaId]?.anio === 2026;
+  const categoriasExcel = es2026 ? prepararRevisionCategoriaIT1(db, campanaId) : [];
+  const franquiciasExcelTodas = es2026 ? prepararFranquiciasIT1(db, campanaId) : [];
+  const contar = <T extends { confirmada: boolean; fila: { registro: { itinerarioId?: string } } }>(xs: T[], itId: string): Contador | undefined => {
+    const propias = xs.filter((x) => x.fila.registro.itinerarioId === itId);
+    return propias.length ? { hechos: propias.filter((x) => x.confirmada).length,
+      pendientes: propias.filter((x) => !x.confirmada).length } : undefined;
+  };
   const registrosDigitales = prepararDigitalRegistros(db, campanaId);
   for (const it of itinerarios) {
     const digitalPropias = registrosDigitales.filter(f => f.fila.registro.itinerarioId === it.id);
     const digitalExcel = { hechos: digitalPropias.filter(f => f.completa).length, pendientes: digitalPropias.filter(f => !f.completa).length };
+    const categorizacionExcel = contar(categoriasExcel, it.id);
+    const franquiciasExcel = contar(franquiciasExcelTodas, it.id);
     const propias = filas.filter((f) => f.itinerarioIds.includes(it.id));
     const p = progresoItinerario(db, it);
     const est = db.oficinaItinerarios[it.id];
@@ -277,8 +275,8 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
       },
       ...resumenDeFilas(propias),
       ...(digitalPropias.length ? { digitalExcel } : {}),
-      ...(it.codigo === 'IT1' && categorizacionExcel ? { categorizacionExcel } : {}),
-      ...(it.codigo === 'IT1' && franquiciasExcel ? { franquiciasExcel } : {}),
+      ...(categorizacionExcel ? { categorizacionExcel } : {}),
+      ...(franquiciasExcel ? { franquiciasExcel } : {}),
     });
   }
   const fuera = filas.filter((f) => !f.itinerarioIds.length);

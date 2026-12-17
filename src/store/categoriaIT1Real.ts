@@ -13,6 +13,8 @@ export interface CapacidadCategoriaIT1 {
   habilitada: boolean;
   motivo?: string;
   alcance?: string;
+  /** El servidor (0020) acepta cualquier itinerario abierto de 2026; sin ello, solo IT1. */
+  todosItinerarios?: boolean;
 }
 
 export async function capacidadCategoriaIT1(): Promise<CapacidadCategoriaIT1> {
@@ -28,7 +30,8 @@ export async function capacidadCategoriaIT1(): Promise<CapacidadCategoriaIT1> {
       : 'No se pudo comprobar el permiso de categorización.' };
   const estado = data as CapacidadCategoriaIT1 | null;
   return estado?.habilitada && estado.alcance === 'it1-categorias-supervisadas'
-    ? estado : { habilitada: false, motivo: 'Permiso de revisión no verificable.' };
+    ? { ...estado, todosItinerarios: estado.todosItinerarios === true }
+    : { habilitada: false, motivo: 'Permiso de revisión no verificable.' };
 }
 
 export async function guardarCategoriaIT1(

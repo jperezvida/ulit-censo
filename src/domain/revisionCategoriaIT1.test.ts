@@ -39,7 +39,7 @@ describe('Categorización IT1 · no omitir registros sin conciliar',()=>{
   it('incluye las 105 filas del Excel, pero revisa exclusivamente los 66 ocupados',()=>{
     const db=fixture();
     const original=structuredClone(db.registros);
-    const filas=prepararRevisionCategoriaIT1(db,'c26');
+    const filas=prepararRevisionCategoriaIT1(db,'c26','IT1');
     expect(filas).toHaveLength(66);
     expect(filas.filter(f=>f.tienePropuesta)).toHaveLength(57);
     expect(filas.filter(f=>!f.tienePropuesta)).toHaveLength(9);
@@ -47,19 +47,28 @@ describe('Categorización IT1 · no omitir registros sin conciliar',()=>{
     expect(db.registros).toEqual(original);
     expect(prepararRevisionCategoriaIT1(db,'c25')).toEqual([]);
   });
+  it('sin itinerario abarca todos; con código, solo el suyo; nunca filas sin itinerario',()=>{
+    const db=fixture();
+    db.registros.rSuelto = { ...db.registros.r3,id:'rSuelto',itinerarioId:undefined };
+    expect(prepararRevisionCategoriaIT1(db,'c26').map(f=>f.fila.id)).toContain('rOtro');
+    expect(prepararRevisionCategoriaIT1(db,'c26')).toHaveLength(67);
+    expect(prepararRevisionCategoriaIT1(db,'c26','IT2').map(f=>f.fila.id)).toEqual(['rOtro']);
+    expect(prepararRevisionCategoriaIT1(db,'c26','IT1').map(f=>f.fila.id)).not.toContain('rOtro');
+    expect(prepararRevisionCategoriaIT1(db,'c26').map(f=>f.fila.id)).not.toContain('rSuelto');
+  });
   it('ninguna categorización importada está confirmada hasta que la persona acepta',()=>{
     const db=fixture();
     const original=structuredClone(db.registros.r1);
-    const f=prepararRevisionCategoriaIT1(db,'c26')[0];
+    const f=prepararRevisionCategoriaIT1(db,'c26','IT1')[0];
     expect(f.tienePropuesta).toBe(true);
     expect(f.confirmada).toBe(false);
     db.revisionesCategoriaRegistros!.r1 = {
       id:'r1',registroId:'r1',campanaId:'c26',estado:'aceptada',valores:f.existentes,
       porId:'responsable',fecha:'2026-11-16T10:00:00Z',
     };
-    expect(prepararRevisionCategoriaIT1(db,'c26')[0].confirmada).toBe(true);
+    expect(prepararRevisionCategoriaIT1(db,'c26','IT1')[0].confirmada).toBe(true);
     db.revisionesCategoriaRegistros!.r1.estado='rechazada';
-    expect(prepararRevisionCategoriaIT1(db,'c26')[0].confirmada).toBe(false);
+    expect(prepararRevisionCategoriaIT1(db,'c26','IT1')[0].confirmada).toBe(false);
     expect(db.registros.r1).toEqual(original);
   });
   it('una categoría del catálogo 2026 se guarda sin usar el catálogo ficticio',()=>{
@@ -79,7 +88,7 @@ describe('Categorización IT1 · no omitir registros sin conciliar',()=>{
       id:'r2',registroId:'r2',campanaId:'c26',estado:'corregida',
       valores:nuevo,porId:'responsable',fecha:'2026-11-16T10:00:00Z',
     };
-    const f=prepararRevisionCategoriaIT1(db,'c26')[1];
+    const f=prepararRevisionCategoriaIT1(db,'c26','IT1')[1];
     expect(f.efectivos.actividad).toBe('Carnicería');
     expect(f.confirmada).toBe(true);
     expect(db.registros.r2.datos.Actividad).toBe('Reparaciones');
@@ -90,14 +99,14 @@ describe('Categorización IT1 · reparto en dos pasos',()=>{
   const carniceria=()=>categoriasDelCatalogo(
     OPCIONES_CATEGORIAS_2026.find(o=>o.etiqueta.includes('Carnicería'))!.id);
   it('57 al paso 1 y 9 al paso 2; ninguno guardado sin confirmación del servidor',()=>{
-    const filas=repartirPasosCategoria(prepararRevisionCategoriaIT1(fixture(),'c26'),[]);
+    const filas=repartirPasosCategoria(prepararRevisionCategoriaIT1(fixture(),'c26','IT1'),[]);
     expect(filas.filter(f=>f.paso===1&&f.pendiente)).toHaveLength(57);
     expect(filas.filter(f=>f.paso===2&&f.pendiente)).toHaveLength(9);
     expect(filas.filter(f=>f.confirmada)).toHaveLength(0);
   });
   it('rechazar mueve al paso 2 (en cola o guardado); aceptar deja de estar pendiente sin contar como guardado',()=>{
     const db=fixture();
-    const filas=prepararRevisionCategoriaIT1(db,'c26');
+    const filas=prepararRevisionCategoriaIT1(db,'c26','IT1');
     const [r1,r2]=filas;
     const cola=[{registroId:'r1',accion:'rechazar' as const,valores:r1.efectivos},
       {registroId:'r2',accion:'aceptar' as const,valores:r2.efectivos}];
@@ -106,10 +115,10 @@ describe('Categorización IT1 · reparto en dos pasos',()=>{
     expect(p[1]).toMatchObject({paso:1,pendiente:false,confirmada:false});
     db.revisionesCategoriaRegistros!.r1={id:'r1',registroId:'r1',campanaId:'c26',estado:'rechazada',
       valores:r1.efectivos,porId:'responsable',fecha:'2026-11-24T10:00:00Z'};
-    const guardado=repartirPasosCategoria(prepararRevisionCategoriaIT1(db,'c26'),[]);
+    const guardado=repartirPasosCategoria(prepararRevisionCategoriaIT1(db,'c26','IT1'),[]);
     expect(guardado[0]).toMatchObject({paso:2,pendiente:true,confirmada:false});
     // Elegir nueva categoría en cola: deja de estar pendiente y muestra la elegida.
-    const corr=repartirPasosCategoria(prepararRevisionCategoriaIT1(db,'c26'),
+    const corr=repartirPasosCategoria(prepararRevisionCategoriaIT1(db,'c26','IT1'),
       [{registroId:'r1',accion:'corregir',valores:carniceria()}]);
     expect(corr[0]).toMatchObject({paso:2,pendiente:false,confirmada:false});
     expect(corr[0].visibles.actividad).toBe('Carnicería');
@@ -123,7 +132,7 @@ describe('Categorización IT1 · reparto en dos pasos',()=>{
     // Originales pendientes de revisar con una categoría coherente: NO cuentan.
     for (const n of [1,2,3]) Object.assign(db.registros['r'+n].datos,{GrActividad:v.grupoActividad,
       'Gr Comercio':v.grupoComercio,'Subgrupo de actividad':v.subgrupo,Actividad:v.actividad});
-    const filas=prepararRevisionCategoriaIT1(db,'c26');
+    const filas=prepararRevisionCategoriaIT1(db,'c26','IT1');
     expect(claveCategoria2026(filas[0].existentes)).toBe(clave);
     expect(categoriasFrecuentes(filas)).toEqual([]);
     // Aceptada en el servidor: cuenta.
@@ -131,13 +140,13 @@ describe('Categorización IT1 · reparto en dos pasos',()=>{
       db.revisionesCategoriaRegistros![id]={id,registroId:id,campanaId:'c26',estado,
         valores,porId:'responsable',fecha:'2026-11-24T10:00:00Z'}; };
     rev('r1','aceptada',filas[0].existentes);
-    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26'))).toEqual([clave]);
+    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26','IT1'))).toEqual([clave]);
     // Rechazada: no cuenta, aunque la categoría sea coherente.
     rev('r1','rechazada',filas[0].existentes);
-    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26'))).toEqual([]);
+    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26','IT1'))).toEqual([]);
     // Corregida en el paso 2: cuenta.
     rev('r58','corregida');
-    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26'))).toEqual([clave]);
+    expect(categoriasFrecuentes(prepararRevisionCategoriaIT1(db,'c26','IT1'))).toEqual([clave]);
   });
   it('reconoce la opción equivalente a una categoría rechazada (ignora la descripción)',()=>{
     const v=carniceria();
@@ -169,7 +178,7 @@ describe('IT1 · coherencia de progreso entre Excel y locales físicos', () => {
 
     const carniceria = categoriasDelCatalogo(
       OPCIONES_CATEGORIAS_2026.find((o) => o.etiqueta.includes('Carnicería'))!.id);
-    for (const f of prepararRevisionCategoriaIT1(db, 'c26')) {
+    for (const f of prepararRevisionCategoriaIT1(db,'c26','IT1')) {
       db.revisionesCategoriaRegistros![f.fila.id] = {
         id: f.fila.id, registroId: f.fila.id, campanaId: 'c26',
         estado: f.tienePropuesta ? 'aceptada' : 'corregida',
@@ -181,7 +190,8 @@ describe('IT1 · coherencia de progreso entre Excel y locales físicos', () => {
     expect(it1().categorizacion).toEqual({ hechos: 0, pendientes: 6 });
     expect(locales.every((f) => f.rev.categorizacion === 'pendiente')).toBe(true);
     expect(JSON.stringify(db.registros)).toBe(origen);
-    expect(resumenItinerarios(db, 'c26', locales).find((r) => r.codigo === 'IT2')?.categorizacionExcel).toBeUndefined();
+    // IT2 tiene su propio contador (1 ocupado, sin revisar): lo hecho en IT1 no se le traslada.
+    expect(resumenItinerarios(db, 'c26', locales).find((r) => r.codigo === 'IT2')?.categorizacionExcel).toEqual({ hechos: 0, pendientes: 1 });
 
     db.revisionesCategoriaRegistros!.r1.estado = 'rechazada';
     expect(it1().categorizacionExcel).toEqual({ hechos: 65, pendientes: 1 });

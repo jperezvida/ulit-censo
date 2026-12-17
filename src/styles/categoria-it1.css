@@ -72,3 +72,7 @@
 .categoria-buscar-negocio .input { margin:8px 0; width:100%; }
 .categoria-buscar-negocio .categoria-item { border:1px solid #e7edf3; border-radius:8px; margin-bottom:6px; }
 @media(max-width:790px){ .categoria-pasos { grid-template-columns:1fr; } .categoria-tarjeta { padding:16px; } .categoria-negocio { flex-direction:column; } }
+
+/* Selector de itinerario de la revisión por fila del Excel. */
+.selector-itinerario { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.selector-itinerario select { min-height: 32px; }

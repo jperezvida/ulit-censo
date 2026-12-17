@@ -166,3 +166,7 @@
 @media (prefers-reduced-motion: reduce) {
   .franquicia-it1 *, .franquicia-it1 *::before, .franquicia-it1 *::after { transition: none !important; animation: none !important; }
 }
+
+/* Selector de itinerario de la revisión por fila del Excel. */
+.selector-itinerario { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.selector-itinerario select { min-height: 32px; }
