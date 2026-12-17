@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 /**
  * Itinerario activo de una revisión por fila del Excel (categorías, franquicias).
@@ -31,4 +31,18 @@ export function SelectorItinerario({ lista, actual, elegir, deshabilitado }: {
       {lista.map((it) => <option key={it} value={it}>{it}</option>)}
     </select>
   </label>;
+}
+
+/**
+ * Aviso (no bloquea): la categorización y las franquicias parten de lo que decide la Revisión
+ * general. Con incidencias de Fase 1 pendientes, una fila puede faltar (LV=1 con nombre) o
+ * aparecer sin nombre. Se recomienda resolver antes la Fase 1 del itinerario.
+ */
+export function AvisoFase1Pendiente({ itinerario, pendientes }: { itinerario: string; pendientes: number }) {
+  if (!itinerario || pendientes <= 0) return null;
+  return <p className="aviso-fase1" role="note">
+    <b>{itinerario} tiene {pendientes} {pendientes === 1 ? 'incidencia' : 'incidencias'} de la Revisión general (Fase 1) sin resolver.</b>{' '}
+    Conviene corregirlas antes: una fila con LV=1 y nombre no aparece aquí hasta que se aclara.{' '}
+    <Link to={`/oficina/revision-general?it=${encodeURIComponent(itinerario)}`}>Abrir la Revisión general de {itinerario}</Link>
+  </p>;
 }

@@ -170,3 +170,7 @@
 /* Selector de itinerario de la revisión por fila del Excel. */
 .selector-itinerario { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .selector-itinerario select { min-height: 32px; }
+
+/* Aviso de Fase 1 pendiente: informa, no bloquea. */
+.aviso-fase1 { flex-basis: 100%; margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid #b26b00; background: #fff7e6; color: #5c3b00; font-size: 13px; border-radius: 4px; }
+.aviso-fase1 a { font-weight: 600; }
