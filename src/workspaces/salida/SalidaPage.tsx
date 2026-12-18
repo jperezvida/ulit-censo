@@ -9,6 +9,7 @@ import { ambitoPrecenso } from '../../domain/precenso';
 import { claseCampana } from '../../domain/municipios';
 import { fmt } from '../../components/ui';
 import { PrepararSalida } from '../espacios/Precenso';
+import { EmpezarEnCalle } from './EmpezarEnCalle';
 
 /**
  * «Salida a calle»: preparación del trabajo de campo de los itinerarios de la campaña activa (precenso).
@@ -33,6 +34,7 @@ export default function SalidaPage() {
     return (
       <div className="pagina salida-app">
         <PrepararSalida key={it.id} db={db} campanaId={campana.id} itinerarioId={it.id}
+          enCalle={(p) => <EmpezarEnCalle precenso={p} campana={campana.nombre} ruta={`/salida/${it.id}/calle`} />}
           volver={<Link to="/salida" className="btn s"><ArrowLeft size={14} /> Todos los itinerarios</Link>} />
       </div>
     );

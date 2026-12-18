@@ -649,7 +649,7 @@ const LADO_TXT: Record<PartidaPrecenso['lado'], string> = { impar: 'Impar', par:
 export const textoNumero = (x: Pick<PartidaPrecenso, 'numero' | 'sufijo'>) => (x.numero === null ? 's/n' : `${x.numero}${x.sufijo ?? ''}`);
 
 /** Evita que una celda se interprete como fórmula al abrir el CSV en una hoja de cálculo. */
-const celdaCsv = (v: string | number | undefined) => {
+export const celdaCsv = (v: string | number | undefined) => {
   const s = v === undefined ? '' : String(v);
   const seguro = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return /[";\n\r]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;

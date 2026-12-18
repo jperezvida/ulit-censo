@@ -51,7 +51,11 @@ export function PrecensoPage({ tipo, ruta }: { tipo: TipoEspacio; ruta: string }
  * Pantalla completa de preparación de la salida. Recibe la base (espacio de ensayo o censo real en
  * consulta) y no escribe en ella.
  */
-export function PrepararSalida({ db, campanaId, itinerarioId, volver, planificar }: { db: BaseDatos; campanaId: Id; itinerarioId: Id; volver?: ReactNode; planificar?: string }) {
+export function PrepararSalida({ db, campanaId, itinerarioId, volver, planificar, enCalle }: {
+  db: BaseDatos; campanaId: Id; itinerarioId: Id; volver?: ReactNode; planificar?: string;
+  /** Acceso a la toma de datos en la calle con esta lista (solo en la aplicación unificada). */
+  enCalle?: (precenso: Precenso) => ReactNode;
+}) {
   const campana = db.campanas[campanaId];
   const it = db.itinerarios[itinerarioId];
   const mun = db.municipios[campana.municipioId];
@@ -154,6 +158,7 @@ export function PrepararSalida({ db, campanaId, itinerarioId, volver, planificar
           </section>
         )}
 
+        {precenso && enCalle?.(precenso)}
         {precenso && <Resultado db={db} precenso={precenso} titulo={titulo} />}
       </div>
       {precenso && <HojaSalida precenso={precenso} titulo={titulo} />}

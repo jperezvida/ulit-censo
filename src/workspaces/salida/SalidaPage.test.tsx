@@ -6,6 +6,8 @@ import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import { CARGA_OVERTURE, capaDesdeJSON } from '../../domain/radarOverture';
 import type { Calle, Campana, Itinerario } from '../../domain/types';
 import SalidaPage from './SalidaPage';
+import APieDeCalle from './APieDeCalle';
+import { claveSesion } from '../../store/sesionCalle';
 
 vi.mock('../../components/mapa/MapaBase', () => ({ MapaBase: () => <div data-testid="mapa" /> }));
 
@@ -51,7 +53,7 @@ beforeEach(() => {
   db = escenario();
   vi.spyOn(CARGA_OVERTURE, 'descargar').mockResolvedValue(capaDesdeJSON(OVERTURE)!);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); window.localStorage.clear(); });
 
 function montar(ruta = '/salida') {
   const aplicar = vi.fn(() => false);
@@ -61,6 +63,7 @@ function montar(ruta = '/salida') {
         <Routes>
           <Route path="/salida" element={<SalidaPage />} />
           <Route path="/salida/:itId" element={<SalidaPage />} />
+          <Route path="/salida/:itId/calle" element={<APieDeCalle />} />
           <Route path="/territorio" element={<p>Territorio</p>} />
         </Routes>
       </MemoryRouter>
@@ -120,5 +123,66 @@ describe('Salida a calle (aplicación principal, consulta)', () => {
       </FuenteOficinaContext.Provider>,
     );
     expect(screen.getByText(/es un censo anterior/)).toBeTruthy();
+  });
+});
+
+describe('A pie de calle (móvil, guardado en el dispositivo)', () => {
+  const guardada = () => JSON.parse(window.localStorage.getItem(claveSesion('o26', 'it1'))!);
+
+  it('empieza desde la profase, marca, anota nuevos, deshace y lo guarda todo en el móvil', async () => {
+    const { aplicar } = montar('/salida/it1');
+    await screen.findAllByText(/Movistar Villa/, undefined, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: /Empezar en la calle/ }));
+
+    // Pantalla de calle: primera calle, impares.
+    await screen.findByRole('tablist', { name: 'Acera' });
+    expect(screen.getByText('Calle del Olmo')).toBeTruthy();
+    expect(screen.getByText("Guardado en este móvil")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Está: Bar El Olmo' }));
+    expect(guardada().marcas).toHaveProperty(Object.keys(guardada().marcas)[0]);
+    expect(Object.values(guardada().marcas)[0]).toMatchObject({ resultado: { tipo: 'esta' } });
+
+    // Sin número (Overture no da portal): Movistar no está → local vacío con metros.
+    fireEvent.click(screen.getByRole('tab', { name: /Sin número/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'No está: Movistar Villa' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Local vacío/ }));
+    fireEvent.change(screen.getByLabelText('Metros de fachada'), { target: { value: '6,5' } });
+    fireEvent.change(screen.getByLabelText('Superficie en metros cuadrados'), { target: { value: '90' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar local vacío/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Vacío · 6,5 m de fachada · 90 m²')).toBeTruthy();
+
+    // Negocio nuevo con categoría y móvil.
+    fireEvent.click(screen.getByRole('button', { name: /Negocio nuevo/ }));
+    const hoja = screen.getByRole('dialog', { name: 'Negocio nuevo' });
+    fireEvent.change(within(hoja).getByLabelText('Número'), { target: { value: '8' } });
+    fireEvent.change(within(hoja).getByLabelText('Nombre del negocio'), { target: { value: 'Frutería Sintética' } });
+    fireEvent.click(within(hoja).getAllByRole('button', { name: /Alimentación/ })[0]);
+    const cats = within(hoja).getByLabelText(/^Categorías de/);
+    fireEvent.click(within(cats).getAllByRole('button')[1]);
+    fireEvent.change(within(hoja).getByLabelText('Móvil o teléfono'), { target: { value: '600 111 222' } });
+    fireEvent.click(within(hoja).getByRole('button', { name: /Guardar negocio/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Pares/ }));
+    expect(screen.getByText('Frutería Sintética')).toBeTruthy();
+    expect(guardada().nuevos[0]).toMatchObject({ calleId: 'olmo', numero: 8, lado: 'par', tipo: 'negocio', nombre: 'Frutería Sintética', telefono: '600 111 222' });
+    expect(guardada().nuevos[0].categoria.id).toBeTruthy();
+
+    // Deshacer quita la última anotación, también del móvil.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Deshacer' })[0]);
+    expect(screen.queryByText('Frutería Sintética')).toBeNull();
+    expect(guardada().nuevos).toHaveLength(0);
+
+    // Volver a la preparación: ofrece continuar con lo anotado. Nada se ha escrito en el censo.
+    cleanup();
+    montar('/salida/it1');
+    expect(await screen.findByRole('button', { name: /Continuar en la calle/ })).toBeTruthy();
+    expect(screen.getByText(/2 de \d+ revisados/)).toBeTruthy();
+    expect(aplicar).not.toHaveBeenCalled();
+  });
+
+  it('sin sesión en el móvil, lleva a preparar la salida', () => {
+    montar('/salida/it1/calle');
+    expect(screen.getByText(/Todavía no se ha empezado este itinerario en este móvil/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Preparar la salida' })).toBeTruthy();
   });
 });

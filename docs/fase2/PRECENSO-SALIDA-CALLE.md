@@ -1,6 +1,6 @@
 # Precenso · preparación de la salida a calle
 
-Fecha: 17/12/2026 · Rama `claude/precenso-calle`.
+Fecha: 17–18/12/2026 · Rama `claude/precenso-calle`.
 
 ## Qué es
 
@@ -38,6 +38,25 @@ Salidas disponibles:
   - lógica pura y probada: `src/domain/precenso.ts` y `precenso.test.ts`;
   - pantalla: `src/workspaces/espacios/Precenso.tsx`, `src/workspaces/salida/SalidaPage.tsx`;
   - estilos: `src/styles/precenso.css`.
+
+## A pie de calle (móvil)
+
+Desde la preparación, **«Empezar en la calle»** pasa la lista al móvil (ruta `#/salida/<itinerario>/calle`). Pantalla pensada para usar con una mano:
+
+- Arriba: calle actual con flechas anterior/siguiente, pestañas **Impares / Pares / Sin número** y barra de progreso.
+- Cada negocio de la profase es una tarjeta con su número y dos botones grandes:
+  - **✓ Está**: un toque.
+  - **✗ No está**: se elige entre *Ahora es otro negocio* (nombre, categoría opcional y móvil o teléfono opcional), *Local vacío* (metros de fachada, superficie en m² de catastro y referencia catastral, todo opcional) o *No existe / borrar*.
+  - Una vez marcada: **Corregir** (nombre, número o categoría) o **Cambiar** (vuelve a pendiente).
+- Abajo, siempre visibles: **+ Negocio nuevo** (número propuesto con −2/+2, nombre, categoría opcional y móvil o teléfono opcional) y **Local vacío** (número y medidas). Lo anotado se puede editar o borrar.
+- Categoría: se elige con un toque entre los grupos de la clasificación 2026 (Alimentación, Equipamiento personal, Equipamiento del hogar, Otros equipamientos, Hostelería y Restauración, Servicios) y sus subgrupos, o con un buscador sin tildes.
+- **Deshacer** siempre disponible (botón de arriba y aviso tras cada acción). «Terminar calle» lleva a la siguiente.
+- En el móvil se oculta la barra inferior de la aplicación para ganar pantalla.
+
+**Guardado:** cada toque se guarda al momento **en el propio móvil** (localStorage, una clave por campaña e itinerario) y se comprueba leyéndolo de vuelta; si falla, se avisa en rojo. Funciona sin cobertura y pide al navegador que no borre los datos. No escribe en el censo ni en Supabase.
+**Envío a la oficina:** «Enviar» (icono de avión, con un punto naranja si hay cambios sin enviar) permite compartir el archivo JSON (WhatsApp, correo…), descargarlo, descargar un CSV y **restaurar una copia** (solo de la misma campaña e itinerario: no se mezclan años). «Empezar de nuevo» descarga antes una copia de lo anotado.
+**No disponible:** la posición GPS, porque la política de permisos de la aplicación bloquea la geolocalización y no se ha cambiado.
+**Pendiente:** incorporar en la oficina el archivo recibido al censo (a revisar y confirmar, con autorización para escribir en Supabase).
 
 ## Calles que entran (ámbito)
 
