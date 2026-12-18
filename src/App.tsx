@@ -12,6 +12,8 @@ const DatosPage = lazy(() => import('./workspaces/imports/DatosPage'));
 const AnalisisPage = lazy(() => import('./workspaces/analysis/AnalisisPage'));
 const VisualizacionPage = lazy(() => import('./workspaces/visualizacion/VisualizacionPage'));
 const AdministracionPage = lazy(() => import('./workspaces/app/AdministracionPage'));
+const SalidaPage = lazy(() => import('./workspaces/salida/SalidaPage'));
+const APieDeCalle = lazy(() => import('./workspaces/salida/APieDeCalle'));
 
 function Area({ de: Pagina }: { de: LazyExoticComponent<ComponentType> }) {
   return <Suspense fallback={<p className="cargando-area" role="status">Cargando…</p>}><Pagina /></Suspense>;
@@ -33,6 +35,9 @@ export default function App() {
           <Route index element={<Navigate to="campanas" replace />} />
           <Route path="campanas" element={<Area de={CampanasPage} />} />
           <Route path="territorio" element={<Area de={TerritorioPage} />} />
+          <Route path="salida" element={<Area de={SalidaPage} />} />
+          <Route path="salida/:itId" element={<Area de={SalidaPage} />} />
+          <Route path="salida/:itId/calle" element={<Area de={APieDeCalle} />} />
           <Route path="oficina/*" element={<Area de={OficinaPage} />} />
           <Route path="datos" element={<Area de={DatosPage} />} />
           <Route path="analisis" element={<Area de={AnalisisPage} />} />

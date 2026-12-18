@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarRange, FileSpreadsheet, MapPinned, Plus, Route, Users } from 'lucide-react';
+import { ArrowRight, CalendarRange, FileSpreadsheet, Footprints, MapPinned, Plus, Route, Users } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useStore } from '../../store/store';
 import { useFuenteOficina } from '../../store/fuenteOficina';
@@ -202,6 +202,11 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
           {c.tipo !== 'historico-importado' && db.municipios[c.municipioId]?.fuenteCallejero !== 'sin-geometria' && (
             <button className="btn primario s" onClick={() => onAbrir('/territorio')}>
               <Route size={14} /> {soloLectura ? 'Ver territorio' : 'Planificar territorio'}
+            </button>
+          )}
+          {c.tipo !== 'historico-importado' && m.its.length > 0 && (
+            <button className="btn s" onClick={() => onAbrir('/salida')} title="Lista calle a calle con el censo anterior y los negocios publicados en fuentes abiertas">
+              <Footprints size={14} /> Preparar salida
             </button>
           )}
           {soloLectura && c.tipo === 'historico-importado' && (

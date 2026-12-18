@@ -12,6 +12,7 @@ import { descargar, RespaldoTarjeta } from './Respaldo';
 import { Inicio } from './Inicio';
 import { MapaCensoTemporal } from './MapaCensoTemporal';
 import { PlanificadorEnsayo } from './PlanificadorEnsayo';
+import { PrecensoPage } from './Precenso';
 import { CampoEnsayoRutas } from './CampoEnsayo';
 import { OficinaEnsayoRutas } from './OficinaEnsayo';
 import { AccesoServidor } from './AccesoServidor';
@@ -223,7 +224,7 @@ function EspacioPage() {
       {esp.fase === 'sin-crear' && (tipo === 'real' && esp.remoto && !esp.remoto.info?.escrituraHabilitada
         ? <div className="t-info aviso" role="status"><Lock size={15} /> Este espacio real todavía no se puede inicializar: la escritura está bloqueada en Supabase. No se ha guardado nada.</div>
         : <Crear tipo={tipo} />)}
-      {esp.fase === 'listo' && esp.db && esp.tipo === tipo && (resto?.startsWith('campo/') && tipo === 'ensayo' ? <CampoEnsayoRutas /> : resto?.startsWith('oficina/') && tipo === 'ensayo' ? <OficinaEnsayoRutas /> : resto?.startsWith('planificar/') && tipo === 'ensayo' ? (
+      {esp.fase === 'listo' && esp.db && esp.tipo === tipo && (resto?.startsWith('precenso/') ? <PrecensoPage tipo={tipo} ruta={resto} /> : resto?.startsWith('campo/') && tipo === 'ensayo' ? <CampoEnsayoRutas /> : resto?.startsWith('oficina/') && tipo === 'ensayo' ? <OficinaEnsayoRutas /> : resto?.startsWith('planificar/') && tipo === 'ensayo' ? (
         <PlanificadorEnsayo ruta={resto} />
       ) : avanzado ? (
         <>

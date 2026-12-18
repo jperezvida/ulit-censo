@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, ChevronDown, Database, FolderKanban, Inbox, Map, PieChart, ShieldCheck, Smartphone } from 'lucide-react';
+import { BarChart3, ChevronDown, Database, FolderKanban, Footprints, Inbox, Map, PieChart, ShieldCheck, Smartphone } from 'lucide-react';
 import { useContexto, useFichaLocal } from '../store/contexto';
 import { useFuenteOficina } from '../store/fuenteOficina';
 import { FichaLocal } from '../workspaces/local/FichaLocal';
@@ -8,6 +8,7 @@ import { FichaLocal } from '../workspaces/local/FichaLocal';
 const AREAS = [
   { to: '/campanas', txt: 'Campañas', icono: FolderKanban },
   { to: '/territorio', txt: 'Territorio', icono: Map },
+  { to: '/salida', txt: 'Salida a calle', icono: Footprints },
   { to: '/oficina', txt: 'Oficina', icono: Inbox },
   { to: '/datos', txt: 'Datos', icono: Database },
   { to: '/analisis', txt: 'Análisis', icono: BarChart3 },
