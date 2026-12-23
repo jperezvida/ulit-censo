@@ -212,7 +212,7 @@ function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: {
       <div className="ap-cuerpo">
         <div className="ap-nombre">
           <b className={r && r.tipo !== 'esta' ? 'tachado' : ''}>{nombre}</b>
-          {item.marca && <span className="ap-marca">{item.marca}</span>}
+          {item.marca && item.marca.trim().toLowerCase() !== nombre.trim().toLowerCase() && <span className="ap-marca">{item.marca}</span>}
         </div>
         <div className="ap-sub">
           {categoria && <span>{categoria}</span>}
@@ -224,8 +224,10 @@ function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: {
         {r ? (
           <div className="ap-hecho">
             <span className="ap-estado">{r.tipo === 'esta' ? <Check size={16} /> : r.tipo === 'vacio' ? <DoorOpen size={16} /> : r.tipo === 'otro' ? <Store size={16} /> : <CircleSlash size={16} />} {RESULTADO_TXT[r.tipo]}{marca?.correccion ? ' (corregido)' : ''}</span>
-            {r.tipo === 'esta' && <button className="ap-mini" onClick={abrirCorregir} aria-label={`Corregir ${nombre}`}><PencilLine size={15} /> Corregir</button>}
-            <button className="ap-mini" onClick={cambiar} aria-label={`Cambiar ${nombre}`}>Cambiar</button>
+            <span className="ap-acciones">
+              {r.tipo === 'esta' && <button className="ap-mini" onClick={abrirCorregir} aria-label={`Corregir ${nombre}`}><PencilLine size={15} /> Corregir</button>}
+              <button className="ap-mini" onClick={cambiar} aria-label={`Cambiar ${nombre}`}><Undo2 size={15} /> Cambiar</button>
+            </span>
           </div>
         ) : (
           <div className="ap-botones">

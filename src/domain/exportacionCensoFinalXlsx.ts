@@ -27,6 +27,15 @@ export function celdaFinal(valor: string, tipo: TipoEsperado): string | number |
   return v;
 }
 
+/** Cabecera azul con letra blanca (solo aspecto: Power BI lee los valores, no el formato). */
+function cabecera(hoja: ExcelJS.Worksheet): void {
+  const fila = hoja.getRow(1);
+  fila.height = 24;
+  fila.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  fila.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF021E4A' } };
+  fila.alignment = { vertical: 'middle' };
+}
+
 export async function generarXlsxCensoFinal(datos: ExportacionCensoFinal): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'ULIT Censo · Cátedra de Innovación para el Comercio';
@@ -38,7 +47,7 @@ export async function generarXlsxCensoFinal(datos: ExportacionCensoFinal): Promi
     header: cabecera, key: 'c' + i,
     width: i === 4 || i === 8 ? 34 : TIPOS_CENSO_FINAL[i] === 'lista' || i === 12 ? 26 : 13,
   }));
-  hoja.getRow(1).font = { bold: true };
+  cabecera(hoja);
   hoja.views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
   hoja.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNAS_CENSO_FINAL.length } };
   const iFecha = TIPOS_CENSO_FINAL.indexOf('fecha');
@@ -53,7 +62,7 @@ export async function generarXlsxCensoFinal(datos: ExportacionCensoFinal): Promi
     { header: 'Dirección', width: 34 }, { header: 'Num', width: 8 },
     { header: 'Nombre del negocio', width: 32 }, { header: 'Qué falta', width: 70 },
   ];
-  pend.getRow(1).font = { bold: true };
+  cabecera(pend);
   pend.views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
   for (const p of datos.pendientes) {
     // «Fila en Datos» cuenta la cabecera, igual que el número de fila que se ve en Excel.
@@ -75,7 +84,9 @@ export async function generarXlsxCensoFinal(datos: ExportacionCensoFinal): Promi
     ['Filas sin local situado (no se dibujan en el mapa)', r.sinLocal],
   ];
   for (const l of lineas) res.addRow(l);
-  res.getRow(1).font = { bold: true, size: 13 };
+  res.getRow(1).font = { bold: true, size: 14, color: { argb: 'FF021E4A' } };
+  res.getRow(1).height = 26;
+  res.getCell('B2').font = { bold: true, color: { argb: r.conPendientes ? 'FF8A5300' : 'FF1D5E35' } };
   res.addRow([]);
   res.addRow(['La hoja «Datos» tiene las 27 columnas del censo municipal, en el mismo orden. Las demás hojas son solo informativas.']);
 
