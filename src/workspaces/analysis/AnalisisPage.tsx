@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExportacionTrabajo2026 } from './ExportacionTrabajo2026';
+import { ExportacionCensoFinal } from './ExportacionCensoFinal';
 import type { GeoJSONSource, Map as MLMap, MapLayerMouseEvent } from 'maplibre-gl';
 import { AlertTriangle, Download, FileSpreadsheet, Info, Printer } from 'lucide-react';
 import { useContexto, useFichaLocal, useIndices } from '../../store/contexto';
@@ -323,6 +324,7 @@ function Exportar() {
   const nombre = `${municipio.nombre.replace(/\s+/g, '_')}_${campana.anio}_${ambito === 'todo' ? 'completo' : ambito.replace(':', '-')}.csv`;
   return (
     <div className="an-export">
+      <ExportacionCensoFinal db={db} campanaId={campana.id} />
       {campana.anio === 2026 && <ExportacionTrabajo2026 db={db} campanaId={campana.id} its={its} municipio={municipio.nombre} />}
       {campana.anio !== 2026 ? (
       <div className="tarjeta an-bloque">
@@ -349,8 +351,7 @@ function Exportar() {
       </div>
       ) : (
         <p className="muted" style={{ fontSize: 12 }}>
-          La exportación municipal definitiva de locales únicos se habilitará tras la conciliación y validación.
-          Hasta entonces utiliza el Excel de trabajo, que mantiene todos los registros de campo y sus correcciones.
+          Para Power BI usa el «Excel final». El Excel de trabajo conserva además el origen y las correcciones de cada fila.
         </p>
       )}
       <div className="tarjeta an-bloque">
