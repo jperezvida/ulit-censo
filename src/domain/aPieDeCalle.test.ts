@@ -135,4 +135,15 @@ describe('A pie de calle', () => {
     expect(leerSesion('{"formato":"otro"}').ok).toBe(false);
     expect(leerSesion('no es json').ok).toBe(false);
   });
+  it('muestra la acera de lo anotado aunque la calle se planificara solo por un lado', () => {
+    let s = crearSesion(PRE, 'Censo 2026', T0);
+    expect(ladosDe(s, 'roble')).toEqual(['impar']);
+    s = anadirNuevo(s, { calleId: 'roble', numero: 8, tipo: 'negocio', nombre: 'Nuevo Par' }, T1).sesion;
+    expect(ladosDe(s, 'roble')).toEqual(['impar', 'par']);
+    expect(filasDe(s, 'roble', 'par')).toHaveLength(1);
+    let t = crearSesion(PRE, 'Censo 2026', T0);
+    t = corregir(t, 'p4', { numero: 10 }, T1);
+    expect(ladosDe(t, 'roble')).toEqual(['impar', 'par']);
+    expect(filasDe(t, 'roble', 'par').map((f) => f.numero)).toEqual([10]);
+  });
 });

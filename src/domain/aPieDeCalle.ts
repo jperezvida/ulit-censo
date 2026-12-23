@@ -253,8 +253,14 @@ export function progreso(s: SesionCalle, calleId?: Id) {
 export function ladosDe(s: SesionCalle, calleId: Id): Lado[] {
   const c = s.calles.find((x) => x.calleId === calleId);
   const base: Lado[] = c?.acera === 'par' ? ['par'] : c?.acera === 'impar' ? ['impar'] : ['impar', 'par'];
-  const hay = [...s.items, ...s.nuevos].some((x) => x.calleId === calleId && x.lado === 'sin-numero');
-  return hay ? [...base, 'sin-numero'] : base;
+  // También la acera de cualquier anotación: un nº par apuntado en una calle «solo impares» debe verse.
+  const presentes = new Set<Lado>(s.nuevos.filter((x) => x.calleId === calleId).map((x) => x.lado));
+  for (const it of s.items) {
+    if (it.calleId !== calleId) continue;
+    const c2 = s.marcas[it.id]?.correccion;
+    presentes.add(c2?.numero !== undefined ? ladoDe(c2.numero) : it.lado);
+  }
+  return (['impar', 'par', 'sin-numero'] as Lado[]).filter((l) => base.includes(l) || presentes.has(l));
 }
 
 export type Fila = { clase: 'item'; item: ItemCalle; marca?: Marca; numero: number | null } | { clase: 'nuevo'; nuevo: Nuevo; numero: number | null };

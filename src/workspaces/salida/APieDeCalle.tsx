@@ -7,7 +7,7 @@ import {
 import '../../styles/apie.css';
 import { useContexto } from '../../store/contexto';
 import {
-  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, borrarNuevo, buscarCategorias, corregir, csvSesion, desmarcar, editarNuevo, filasDe, ladosDe,
+  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, borrarNuevo, buscarCategorias, corregir, csvSesion, desmarcar, editarNuevo, filasDe, ladoDe, ladosDe,
   leerSesion, marcar, marcarExportado, numeroSugerido, progreso, terminarCalle,
   type Categoria, type DatosNuevo, type Fila, type ItemCalle, type Lado, type Marca, type Nuevo, type Resultado, type SesionCalle,
 } from '../../domain/aPieDeCalle';
@@ -168,7 +168,7 @@ export default function APieDeCalle() {
 
       {hoja && (
         <Hoja cerrar={() => setHoja(null)} titulo={tituloHoja(hoja)}>
-          <ContenidoHoja hoja={hoja} sesion={sesion} calleId={calleId} lado={lado} cerrar={() => setHoja(null)} setHoja={setHoja}
+          <ContenidoHoja hoja={hoja} sesion={sesion} calleId={calleId} lado={lado} cerrar={() => setHoja(null)} setHoja={setHoja} setLado={setLado}
             aplicar={aplicar} ahora={ahora} restaurar={(s) => { aplicar(s, 'Copia restaurada'); setCalleId(s.calles[0]?.calleId ?? ''); }} />
         </Hoja>
       )}
@@ -287,9 +287,11 @@ function Hoja({ titulo, cerrar, children }: { titulo: string; cerrar: () => void
 interface PropsContenido {
   hoja: HojaTipo; sesion: SesionCalle; calleId: string; lado: Lado; cerrar: () => void; setHoja: (h: HojaTipo) => void;
   aplicar: (s: SesionCalle, texto: string) => void; ahora: () => string; restaurar: (s: SesionCalle) => void;
+  /** Cambia a la pestaña de la acera donde ha quedado lo guardado. */
+  setLado: (l: Lado) => void;
 }
 
-function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, ahora, restaurar }: PropsContenido) {
+function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, ahora, restaurar, setLado }: PropsContenido) {
   switch (hoja.tipo) {
     case 'no-esta': {
       const { item } = hoja;
@@ -316,7 +318,7 @@ function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, 
       const { item, marca } = hoja;
       return <FormNegocio conNumero conTelefono={false} guardarTxt="Guardar corrección"
         inicial={{ nombre: marca?.correccion?.nombre ?? item.nombre, numero: marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero, categoria: marca?.correccion?.categoria }}
-        onGuardar={(d) => { aplicar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), `«${d.nombre ?? item.nombre}» corregido`); cerrar(); return true; }} />;
+        onGuardar={(d) => { aplicar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), `«${d.nombre ?? item.nombre}» corregido`); if (d.numero !== undefined) setLado(ladoDe(d.numero)); cerrar(); return true; }} />;
     }
     case 'nuevo-negocio':
     case 'nuevo-vacio': {
@@ -326,6 +328,8 @@ function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, 
         const datos: DatosNuevo = { ...base, ...d, tipo, numero: d.numero !== undefined ? d.numero : base.numero };
         if (ed) { const s = editarNuevo(sesion, ed.id, datos, ahora()); if (s === sesion) return false; aplicar(s, 'Cambios guardados'); }
         else { const r = anadirNuevo(sesion, datos, ahora()); if (!r.id) return false; aplicar(r.sesion, tipo === 'vacio' ? `Local vacío nº ${numeroTxt(datos.numero)} anotado` : `«${datos.nombre}» anotado`); }
+        // Mostrar la acera donde ha quedado la anotación (p. ej. un nº par apuntado desde «Impares»).
+        if (datos.numero !== undefined) setLado(ladoDe(datos.numero));
         cerrar(); return true;
       };
       const borrar = ed ? () => { aplicar(borrarNuevo(sesion, ed.id, ahora()), 'Anotación borrada'); cerrar(); } : undefined;
