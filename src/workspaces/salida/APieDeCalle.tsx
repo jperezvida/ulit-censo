@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, CircleSlash, DoorOpen, Download, Flag, PencilLine, Phone, Plus, Ruler, Search, Send, Share2,
@@ -7,9 +7,9 @@ import {
 import '../../styles/apie.css';
 import { useContexto } from '../../store/contexto';
 import {
-  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, borrarNuevo, buscarCategorias, corregir, csvSesion, desmarcar, editarNuevo, filasDe, ladoDe, ladosDe,
+  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, borrarNuevo, buscarCategorias, buscarEnSesion, corregir, csvSesion, desmarcar, editarNuevo, filasCalle, filasDe, ladoDe, ladosDe,
   leerSesion, marcar, marcarExportado, numeroSugerido, progreso, terminarCalle,
-  type Categoria, type DatosNuevo, type Fila, type ItemCalle, type Lado, type Marca, type Nuevo, type Resultado, type SesionCalle,
+  type Categoria, type DatosNuevo, type Encontrado, type Fila, type ItemCalle, type Lado, type Marca, type Nuevo, type Resultado, type SesionCalle,
 } from '../../domain/aPieDeCalle';
 import { cargarSesion, guardarSesion, pedirGuardadoPersistente } from '../../store/sesionCalle';
 import { descargar } from '../espacios/Respaldo';
@@ -53,7 +53,51 @@ export default function APieDeCalle() {
   });
   const lados = useMemo(() => (sesion && calleId ? ladosDe(sesion, calleId) : []), [sesion, calleId]);
   const [lado, setLado] = useState<Lado>('impar');
+  /** «lado»: separando impares y pares; «todos»: listado completo de la calle. Se recuerda en el móvil. */
+  const [modo, setModo] = useState<Modo>(() => leerModo());
   useEffect(() => { if (lados.length && !lados.includes(lado)) setLado(lados[0]); }, [lados, lado]);
+  const [buscando, setBuscando] = useState(false);
+
+  /** Tarjeta a la que hay que volver tras cambiar de vista, y tarjeta a resaltar (búsqueda o recién guardada). */
+  const [ancla, setAncla] = useState<{ clave: string; numero: number | null } | null>(null);
+  const [destino, setDestino] = useState<string | null>(null);
+  const tarjetas = () => [...(raiz.current?.querySelectorAll<HTMLElement>('[data-clave]') ?? [])];
+  const anclaVisible = () => {
+    const tope = raiz.current?.querySelector('.ap-cab')?.getBoundingClientRect().bottom ?? 0;
+    const el = tarjetas().find((t) => t.getBoundingClientRect().bottom > tope + 4);
+    return el ? { clave: el.dataset.clave ?? '', numero: el.dataset.num ? Number(el.dataset.num) : null } : null;
+  };
+  const cambiarVista = (m: Modo, l?: Lado) => {
+    const a = anclaVisible();
+    setModo(m);
+    guardarModo(m);
+    if (l) setLado(l);
+    if (a) setAncla(a);
+  };
+  useLayoutEffect(() => {
+    if (!ancla) return;
+    const ts = tarjetas();
+    // La misma tarjeta si sigue a la vista; si no (otra acera), la de número más cercano.
+    const el = ts.find((t) => t.dataset.clave === ancla.clave)
+      ?? (ancla.numero === null ? undefined : [...ts].filter((t) => t.dataset.num).sort((a, b) => Math.abs(Number(a.dataset.num) - ancla.numero!) - Math.abs(Number(b.dataset.num) - ancla.numero!))[0]);
+    el?.scrollIntoView?.({ block: 'start' });
+    setAncla(null);
+  }, [ancla]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!destino) return;
+    const el = tarjetas().find((t) => t.dataset.clave === destino);
+    setDestino(null);
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center' });
+    el.classList.add('ap-destacada');
+    setTimeout(() => el.classList.remove('ap-destacada'), 1600);
+  }, [destino, sesion, modo, lado, calleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Lleva a una tarjeta: su calle, su acera (si se separan) y la resalta. */
+  const irA = (clave: string, calleDestino: string, numero: number | null) => {
+    if (calleDestino !== calleId) setCalleId(calleDestino);
+    if (modo === 'lado') setLado(ladoDe(numero));
+    setDestino(clave);
+  };
 
   const actualRef = useRef(sesion);
   actualRef.current = sesion;
@@ -92,7 +136,7 @@ export default function APieDeCalle() {
   const ahora = () => new Date().toISOString();
   const i = calles.findIndex((c) => c.calleId === calleId);
   const calle = calles[i];
-  const filas = calle ? filasDe(sesion, calle.calleId, lado) : [];
+  const filas = calle ? (modo === 'todos' ? filasCalle(sesion, calle.calleId) : filasDe(sesion, calle.calleId, lado)) : [];
   const pCalle = progreso(sesion, calleId);
   const pTotal = progreso(sesion);
   const terminada = sesion.callesTerminadas.includes(calleId);
@@ -102,39 +146,50 @@ export default function APieDeCalle() {
 
   return (
     <div className="ap" ref={raiz}>
-      <header className="ap-cab">
-        <div className="ap-cab-fila">
-          <Link to={`/salida/${itId}`} className="ap-icono" aria-label="Volver a preparar la salida"><ArrowLeft size={20} /></Link>
-          <div className="ap-titulo">
-            <span className="ap-it">{sesion.codigo} · {sesion.municipio}</span>
-            <span className={`ap-guardado ${guardado}`} role="status">{guardado === 'ok' ? 'Guardado en este móvil' : 'No se ha podido guardar: descargue una copia'}</span>
+      <header className={`ap-cab ${buscando ? 'buscando' : ''}`}>
+        {buscando ? (
+          <Buscador sesion={sesion} cerrar={() => setBuscando(false)}
+            elegir={(e) => { setBuscando(false); irA(e.clave, e.calleId, e.numero); }} />
+        ) : (
+          <div className="ap-cab-fila">
+            <Link to={`/salida/${itId}`} className="ap-icono" aria-label="Volver a preparar la salida"><ArrowLeft size={20} /></Link>
+            <div className="ap-titulo">
+              <b className="ap-calle-txt">{calle?.nombre ?? '—'}</b>
+              <span className="ap-sub-cab">
+                {guardado === 'ok'
+                  ? <span className="ap-ok" role="status"><Check size={13} strokeWidth={3} aria-hidden /><span className="sr">Guardado en este móvil</span></span>
+                  : <span className="ap-guardado error" role="status">No se ha podido guardar: descargue una copia</span>}
+                <span className="ap-sub-txt">{sesion.codigo} · Calle {i + 1}/{calles.length}{terminada ? ' · terminada' : ''} · {pCalle.revisados}/{pCalle.total} revisados</span>
+              </span>
+            </div>
+            <button className="ap-icono" onClick={() => setBuscando(true)} aria-label="Buscar un local"><Search size={20} /></button>
+            <button className="ap-icono" onClick={deshacer} disabled={!historial.current.length} aria-label="Deshacer"><Undo2 size={20} /></button>
+            <button className={`ap-icono ${sinEnviar ? 'aviso' : ''}`} onClick={() => setHoja({ tipo: 'oficina' })} aria-label="Enviar a la oficina"><Send size={20} /></button>
           </div>
-          <button className="ap-icono" onClick={deshacer} disabled={!historial.current.length} aria-label="Deshacer"><Undo2 size={20} /></button>
-          <button className={`ap-icono ${sinEnviar ? 'aviso' : ''}`} onClick={() => setHoja({ tipo: 'oficina' })} aria-label="Enviar a la oficina"><Send size={20} /></button>
-        </div>
-        <div className="ap-calle">
+        )}
+        <div className="ap-nav">
           <button className="ap-icono" onClick={() => ir(-1)} disabled={i <= 0} aria-label="Calle anterior"><ChevronLeft size={22} /></button>
-          <div className="ap-calle-nombre">
-            <b>{calle?.nombre ?? '—'}</b>
-            <span>Calle {i + 1} de {calles.length}{terminada ? ' · terminada' : ''}</span>
+          <div className="ap-lados" role="tablist" aria-label="Acera">
+            {lados.map((l) => (
+              <button key={l} role="tab" aria-selected={modo === 'lado' && lado === l} className={modo === 'lado' && lado === l ? 'on' : ''}
+                aria-label={`${LADO_TXT[l]} (${cuantos(l)})`} onClick={() => cambiarVista('lado', l)}>
+                {LADO_CORTO[l]} <span>{cuantos(l)}</span>
+              </button>
+            ))}
+            <button role="tab" aria-selected={modo === 'todos'} className={modo === 'todos' ? 'on' : ''}
+              aria-label={`Todos, listado completo (${calle ? filasCalle(sesion, calle.calleId).length : 0})`} onClick={() => cambiarVista('todos')}>
+              Todos <span>{calle ? filasCalle(sesion, calle.calleId).length : 0}</span>
+            </button>
           </div>
           <button className="ap-icono" onClick={() => ir(1)} disabled={i >= calles.length - 1} aria-label="Calle siguiente"><ChevronRight size={22} /></button>
         </div>
-        <div className="ap-lados" role="tablist" aria-label="Acera">
-          {lados.map((l) => (
-            <button key={l} role="tab" aria-selected={lado === l} className={lado === l ? 'on' : ''} onClick={() => { setLado(l); subir(); }}>
-              {LADO_TXT[l]} <span>{cuantos(l)}</span>
-            </button>
-          ))}
-        </div>
-        <div className="ap-progreso" aria-label={`${pCalle.revisados} de ${pCalle.total} revisados en esta calle`}>
-          <div className="ap-barra"><i style={{ width: `${pCalle.total ? (100 * pCalle.revisados) / pCalle.total : 100}%` }} /></div>
-          <span>{pCalle.revisados}/{pCalle.total} revisados{pCalle.nuevos ? ` · ${pCalle.nuevos} nuevos` : ''}</span>
+        <div className="ap-barra" role="progressbar" aria-label="Revisados en esta calle" aria-valuemin={0} aria-valuemax={pCalle.total} aria-valuenow={pCalle.revisados}>
+          <i style={{ width: `${pCalle.total ? (100 * pCalle.revisados) / pCalle.total : 100}%` }} />
         </div>
       </header>
 
-      <ol className="ap-lista" aria-label={`${calle?.nombre ?? ''} · ${LADO_TXT[lado]}`}>
-        {filas.length === 0 && <li className="ap-nada">No hay nada previsto en esta acera. Anote lo que vea con los botones de abajo.</li>}
+      <ol className="ap-lista" aria-label={`${calle?.nombre ?? ''} · ${modo === 'todos' ? 'Todos' : LADO_TXT[lado]}`}>
+        {filas.length === 0 && <li className="ap-nada">No hay nada previsto {modo === 'todos' ? 'en esta calle' : 'en esta acera'}. Anote lo que vea con los botones de abajo.</li>}
         {filas.map((f) => f.clase === 'item'
           ? <TarjetaItem key={f.item.id} fila={f}
               esta={() => aplicar(marcar(sesion, f.item.id, { tipo: 'esta' }, ahora()), `«${f.item.nombre}»: está`)}
@@ -168,7 +223,7 @@ export default function APieDeCalle() {
 
       {hoja && (
         <Hoja cerrar={() => setHoja(null)} titulo={tituloHoja(hoja)}>
-          <ContenidoHoja hoja={hoja} sesion={sesion} calleId={calleId} lado={lado} cerrar={() => setHoja(null)} setHoja={setHoja} setLado={setLado}
+          <ContenidoHoja hoja={hoja} sesion={sesion} calleId={calleId} lado={modo === 'todos' ? 'todos' : lado} cerrar={() => setHoja(null)} setHoja={setHoja} irA={(clave, n) => irA(clave, calleId, n)}
             aplicar={aplicar} ahora={ahora} restaurar={(s) => { aplicar(s, 'Copia restaurada'); setCalleId(s.calles[0]?.calleId ?? ''); }} />
         </Hoja>
       )}
@@ -177,6 +232,51 @@ export default function APieDeCalle() {
 }
 
 const LADO_TXT: Record<Lado, string> = { impar: 'Impares', par: 'Pares', 'sin-numero': 'Sin número' };
+const LADO_CORTO: Record<Lado, string> = { impar: 'Impares', par: 'Pares', 'sin-numero': 'S/n' };
+
+type Modo = 'lado' | 'todos';
+const CLAVE_MODO = 'ulit:a-pie-de-calle:modo';
+function leerModo(): Modo {
+  try { return localStorage.getItem(CLAVE_MODO) === 'todos' ? 'todos' : 'lado'; } catch { return 'lado'; }
+}
+function guardarModo(m: Modo): void {
+  try { localStorage.setItem(CLAVE_MODO, m); } catch { /* sin almacenamiento: solo se pierde la preferencia */ }
+}
+
+const ESTADO_TXT: Record<Encontrado['estado'], string> = {
+  pendiente: 'Pendiente', esta: 'Está', otro: 'Ahora es otro', vacio: 'Vacío', 'no-existe': 'No existe', nuevo: 'Nuevo', 'nuevo-vacio': 'Vacío nuevo',
+};
+
+/** Búsqueda en todo el itinerario: ocupa la fila de la cabecera solo mientras se usa. */
+function Buscador({ sesion, elegir, cerrar }: { sesion: SesionCalle; elegir: (e: Encontrado) => void; cerrar: () => void }) {
+  const [q, setQ] = useState('');
+  const res = useMemo(() => buscarEnSesion(sesion, q), [sesion, q]);
+  return (
+    <div className="ap-buscador">
+      <div className="ap-buscador-fila">
+        <div className="ap-buscador-campo">
+          <Search size={18} aria-hidden />
+          <input autoFocus type="search" enterKeyHint="search" placeholder="Nombre o número" aria-label="Buscar un local"
+            value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') cerrar(); }} />
+        </div>
+        <button className="ap-icono" onClick={cerrar} aria-label="Cerrar búsqueda"><X size={20} /></button>
+      </div>
+      {q.trim() && (
+        <ul className="ap-resultados" aria-label="Resultados de la búsqueda">
+          {res.length === 0 && <li className="ap-nada">Nada con «{q.trim()}» en este itinerario.</li>}
+          {res.map((e) => (
+            <li key={e.clave}>
+              <button onClick={() => elegir(e)} data-estado={e.estado}>
+                <span className="ap-num mini">{numeroTxt(e.numero)}</span>
+                <span className="ap-res-txt"><b>{e.nombre}</b><small>{e.calle} · {ESTADO_TXT[e.estado]}</small></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 type HojaTipo =
   | { tipo: 'no-esta'; item: ItemCalle }
@@ -207,7 +307,7 @@ function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: {
   const nombre = marca?.correccion?.nombre ?? item.nombre;
   const categoria = marca?.correccion?.categoria?.nombre ?? item.categoria;
   return (
-    <li className={`ap-tarjeta ${r ? `r-${r.tipo}` : 'pendiente'}`}>
+    <li className={`ap-tarjeta ${r ? `r-${r.tipo}` : 'pendiente'}`} data-clave={item.id} data-num={numero ?? undefined}>
       <div className="ap-num" aria-label={`Número ${numeroTxt(numero)}`}>{numeroTxt(numero)}</div>
       <div className="ap-cuerpo">
         <div className="ap-nombre">
@@ -220,10 +320,9 @@ function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: {
           {item.situacion === 'sin-rastro' && <span className="ap-etq">Del censo anterior</span>}
           {item.dudoso && <span className="ap-etq dudoso">Ubicación dudosa</span>}
         </div>
-        {r && r.tipo !== 'esta' && <div className="ap-resultado">{resumenResultado(r)}</div>}
         {r ? (
           <div className="ap-hecho">
-            <span className="ap-estado">{r.tipo === 'esta' ? <Check size={16} /> : r.tipo === 'vacio' ? <DoorOpen size={16} /> : r.tipo === 'otro' ? <Store size={16} /> : <CircleSlash size={16} />} {RESULTADO_TXT[r.tipo]}{marca?.correccion ? ' (corregido)' : ''}</span>
+            <span className="ap-estado">{r.tipo === 'esta' ? <Check size={16} /> : r.tipo === 'vacio' ? <DoorOpen size={16} /> : r.tipo === 'otro' ? <Store size={16} /> : <CircleSlash size={16} />} <span>{r.tipo === 'esta' ? RESULTADO_TXT.esta : resumenResultado(r)}{marca?.correccion ? ' (corregido)' : ''}</span></span>
             <span className="ap-acciones">
               {r.tipo === 'esta' && <button className="ap-mini" onClick={abrirCorregir} aria-label={`Corregir ${nombre}`}><PencilLine size={15} /> Corregir</button>}
               <button className="ap-mini" onClick={cambiar} aria-label={`Cambiar ${nombre}`}><Undo2 size={15} /> Cambiar</button>
@@ -250,7 +349,7 @@ const fmtNum = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits:
 
 function TarjetaNuevo({ nuevo, editar }: { nuevo: Nuevo; editar: () => void }) {
   return (
-    <li className={`ap-tarjeta nuevo ${nuevo.tipo}`}>
+    <li className={`ap-tarjeta nuevo ${nuevo.tipo}`} data-clave={nuevo.id} data-num={nuevo.numero ?? undefined}>
       <div className="ap-num">{numeroTxt(nuevo.numero)}</div>
       <div className="ap-cuerpo">
         <div className="ap-nombre"><b>{nuevo.tipo === 'vacio' ? 'Local vacío' : nuevo.nombre}</b> <span className="ap-etq nuevo">Nuevo</span></div>
@@ -287,13 +386,13 @@ function Hoja({ titulo, cerrar, children }: { titulo: string; cerrar: () => void
 }
 
 interface PropsContenido {
-  hoja: HojaTipo; sesion: SesionCalle; calleId: string; lado: Lado; cerrar: () => void; setHoja: (h: HojaTipo) => void;
+  hoja: HojaTipo; sesion: SesionCalle; calleId: string; lado: Lado | 'todos'; cerrar: () => void; setHoja: (h: HojaTipo) => void;
   aplicar: (s: SesionCalle, texto: string) => void; ahora: () => string; restaurar: (s: SesionCalle) => void;
-  /** Cambia a la pestaña de la acera donde ha quedado lo guardado. */
-  setLado: (l: Lado) => void;
+  /** Lleva a la tarjeta guardada (cambia de acera si hace falta) y la resalta. */
+  irA: (clave: string, numero: number | null) => void;
 }
 
-function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, ahora, restaurar, setLado }: PropsContenido) {
+function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, ahora, restaurar, irA }: PropsContenido) {
   switch (hoja.tipo) {
     case 'no-esta': {
       const { item } = hoja;
@@ -320,7 +419,7 @@ function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, 
       const { item, marca } = hoja;
       return <FormNegocio conNumero conTelefono={false} guardarTxt="Guardar corrección"
         inicial={{ nombre: marca?.correccion?.nombre ?? item.nombre, numero: marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero, categoria: marca?.correccion?.categoria }}
-        onGuardar={(d) => { aplicar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), `«${d.nombre ?? item.nombre}» corregido`); if (d.numero !== undefined) setLado(ladoDe(d.numero)); cerrar(); return true; }} />;
+        onGuardar={(d) => { aplicar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), `«${d.nombre ?? item.nombre}» corregido`); irA(item.id, d.numero !== undefined ? d.numero : (marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero)); cerrar(); return true; }} />;
     }
     case 'nuevo-negocio':
     case 'nuevo-vacio': {
@@ -328,10 +427,11 @@ function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, 
       const base = { calleId: ed?.calleId ?? calleId, numero: ed ? ed.numero : numeroSugerido(sesion, calleId, lado) };
       const guardar = (d: Partial<DatosNuevo>, tipo: 'negocio' | 'vacio') => {
         const datos: DatosNuevo = { ...base, ...d, tipo, numero: d.numero !== undefined ? d.numero : base.numero };
+        let clave = ed?.id ?? '';
         if (ed) { const s = editarNuevo(sesion, ed.id, datos, ahora()); if (s === sesion) return false; aplicar(s, 'Cambios guardados'); }
-        else { const r = anadirNuevo(sesion, datos, ahora()); if (!r.id) return false; aplicar(r.sesion, tipo === 'vacio' ? `Local vacío nº ${numeroTxt(datos.numero)} anotado` : `«${datos.nombre}» anotado`); }
-        // Mostrar la acera donde ha quedado la anotación (p. ej. un nº par apuntado desde «Impares»).
-        if (datos.numero !== undefined) setLado(ladoDe(datos.numero));
+        else { const r = anadirNuevo(sesion, datos, ahora()); if (!r.id) return false; clave = r.id; aplicar(r.sesion, tipo === 'vacio' ? `Local vacío nº ${numeroTxt(datos.numero)} anotado` : `«${datos.nombre}» anotado`); }
+        // Mostrar dónde ha quedado la anotación (p. ej. un nº par apuntado desde «Impares»).
+        irA(clave, datos.numero);
         cerrar(); return true;
       };
       const borrar = ed ? () => { aplicar(borrarNuevo(sesion, ed.id, ahora()), 'Anotación borrada'); cerrar(); } : undefined;

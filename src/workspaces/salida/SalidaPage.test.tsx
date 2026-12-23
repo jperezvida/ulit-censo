@@ -180,6 +180,33 @@ describe('A pie de calle (móvil, guardado en el dispositivo)', () => {
     expect(aplicar).not.toHaveBeenCalled();
   });
 
+  it('cambia entre aceras y el listado completo, y busca un local en todo el itinerario', async () => {
+    montar('/salida/it1');
+    await screen.findAllByText(/Movistar Villa/, undefined, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: /Empezar en la calle/ }));
+    await screen.findByRole('tablist', { name: 'Acera' });
+    const lista = () => screen.getByRole('list', { name: /^Calle del Olmo/ });
+
+    // Impares: solo el Bar El Olmo (nº 1). «Todos»: también lo que no tiene número.
+    expect(within(lista()).queryByText('Movistar Villa')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /^Todos/ }));
+    expect(screen.getByRole('tab', { name: /^Todos/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(lista()).getByText('Bar El Olmo')).toBeTruthy();
+    expect(within(lista()).getByText('Movistar Villa')).toBeTruthy();
+    expect(window.localStorage.getItem('ulit:a-pie-de-calle:modo')).toBe('todos');
+    fireEvent.click(screen.getByRole('tab', { name: /^Impares/ }));
+    expect(within(lista()).queryByText('Movistar Villa')).toBeNull();
+
+    // La lupa abre la búsqueda en la cabecera; elegir un resultado lleva a su acera.
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar un local' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar un local' }), { target: { value: 'movistar' } });
+    const res = screen.getByRole('list', { name: 'Resultados de la búsqueda' });
+    fireEvent.click(within(res).getByRole('button', { name: /Movistar Villa/ }));
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('tab', { name: /Sin número/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(lista()).getByText('Movistar Villa')).toBeTruthy();
+  });
+
   it('sin sesión en el móvil, lleva a preparar la salida', () => {
     montar('/salida/it1/calle');
     expect(screen.getByText(/Todavía no se ha empezado este itinerario en este móvil/)).toBeTruthy();
