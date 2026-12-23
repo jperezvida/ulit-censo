@@ -253,8 +253,14 @@ export function progreso(s: SesionCalle, calleId?: Id) {
 export function ladosDe(s: SesionCalle, calleId: Id): Lado[] {
   const c = s.calles.find((x) => x.calleId === calleId);
   const base: Lado[] = c?.acera === 'par' ? ['par'] : c?.acera === 'impar' ? ['impar'] : ['impar', 'par'];
-  const hay = [...s.items, ...s.nuevos].some((x) => x.calleId === calleId && x.lado === 'sin-numero');
-  return hay ? [...base, 'sin-numero'] : base;
+  // También la acera de cualquier anotación: un nº par apuntado en una calle «solo impares» debe verse.
+  const presentes = new Set<Lado>(s.nuevos.filter((x) => x.calleId === calleId).map((x) => x.lado));
+  for (const it of s.items) {
+    if (it.calleId !== calleId) continue;
+    const c2 = s.marcas[it.id]?.correccion;
+    presentes.add(c2?.numero !== undefined ? ladoDe(c2.numero) : it.lado);
+  }
+  return (['impar', 'par', 'sin-numero'] as Lado[]).filter((l) => base.includes(l) || presentes.has(l));
 }
 
 export type Fila = { clase: 'item'; item: ItemCalle; marca?: Marca; numero: number | null } | { clase: 'nuevo'; nuevo: Nuevo; numero: number | null };
@@ -270,18 +276,71 @@ export function filasDe(s: SesionCalle, calleId: Id, lado: Lado): Fila[] {
     filas.push({ clase: 'item', item, ...(marca ? { marca } : {}), numero });
   }
   for (const nuevo of s.nuevos) if (nuevo.calleId === calleId && nuevo.lado === lado) filas.push({ clase: 'nuevo', nuevo, numero: nuevo.numero });
-  return filas.sort((a, b) => (a.numero ?? 1e6) - (b.numero ?? 1e6) || (a.clase === b.clase ? 0 : a.clase === 'item' ? -1 : 1));
+  return filas.sort(ORDEN_FILAS);
 }
 
-/** Número propuesto para lo siguiente que se anote en esa acera: el último anotado o marcado + 2. */
-export function numeroSugerido(s: SesionCalle, calleId: Id, lado: Lado): number | null {
+const ORDEN_FILAS = (a: Fila, b: Fila) => (a.numero ?? 1e6) - (b.numero ?? 1e6) || (a.clase === b.clase ? 0 : a.clase === 'item' ? -1 : 1);
+
+/** Listado completo de la calle (impares, pares y sin número mezclados), ordenado por número. */
+export function filasCalle(s: SesionCalle, calleId: Id): Fila[] {
+  return (['impar', 'par', 'sin-numero'] as Lado[]).flatMap((l) => filasDe(s, calleId, l)).sort(ORDEN_FILAS);
+}
+
+/**
+ * Número propuesto para lo siguiente que se anote: el último anotado o marcado + 2, en esa acera
+ * (o, con «todos», en cualquiera de las dos).
+ */
+export function numeroSugerido(s: SesionCalle, calleId: Id, lado: Lado | 'todos'): number | null {
   if (lado === 'sin-numero') return null;
   const ultimo = [
-    ...s.nuevos.filter((x) => x.calleId === calleId && x.lado === lado).map((x) => ({ f: x.fecha, n: x.numero })),
+    ...s.nuevos.filter((x) => x.calleId === calleId).map((x) => ({ f: x.fecha, n: x.numero })),
     ...s.items.filter((x) => x.calleId === calleId && s.marcas[x.id]).map((x) => ({ f: s.marcas[x.id].fecha, n: s.marcas[x.id].correccion?.numero ?? x.numero })),
-  ].filter((x) => x.n !== null && ladoDe(x.n) === lado).sort((a, b) => b.f.localeCompare(a.f))[0];
+  ].filter((x) => x.n !== null && (lado === 'todos' || ladoDe(x.n) === lado)).sort((a, b) => b.f.localeCompare(a.f))[0];
   if (ultimo?.n !== undefined && ultimo.n !== null) return ultimo.n + 2;
   return lado === 'par' ? 2 : 1;
+}
+
+export interface Encontrado {
+  /** Identificador de la tarjeta (partida o anotación nueva). */
+  clave: string;
+  calleId: Id;
+  calle: string;
+  numero: number | null;
+  nombre: string;
+  estado: 'pendiente' | Resultado['tipo'] | 'nuevo' | 'nuevo-vacio';
+}
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Busca en todo el itinerario por nombre (actual, anterior, marca o categoría) o por número exacto.
+ * Ordena por calle (en el orden del recorrido) y número.
+ */
+export function buscarEnSesion(s: SesionCalle, consulta: string, limite = 40): Encontrado[] {
+  const q = sinTildes(consulta).trim();
+  if (!q) return [];
+  const numero = /^\d+$/.test(q) ? Number(q) : null;
+  const palabras = q.split(/\s+/);
+  const encaja = (num: number | null, textos: (string | undefined)[]) => numero !== null
+    ? num === numero
+    : palabras.every((p) => textos.some((t) => t && sinTildes(t).includes(p)));
+  const orden = new Map(s.calles.map((c) => [c.calleId, c.orden]));
+  const nombreCalle = new Map(s.calles.map((c) => [c.calleId, c.nombre]));
+  const res: (Encontrado & { o: number })[] = [];
+  for (const it of s.items) {
+    const m = s.marcas[it.id];
+    const num = m?.correccion?.numero !== undefined ? m.correccion.numero : it.numero;
+    const otro = m?.resultado.tipo === 'otro' ? m.resultado : undefined;
+    const nombre = otro?.nombre || m?.correccion?.nombre || it.nombre;
+    if (!encaja(num, [nombre, it.nombre, it.marca, it.categoria, m?.correccion?.categoria?.nombre, otro?.categoria?.nombre])) continue;
+    res.push({ clave: it.id, calleId: it.calleId, calle: nombreCalle.get(it.calleId) ?? '', numero: num, nombre, estado: m ? m.resultado.tipo : 'pendiente', o: orden.get(it.calleId) ?? 0 });
+  }
+  for (const n of s.nuevos) {
+    const nombre = n.tipo === 'vacio' ? 'Local vacío' : n.nombre ?? '';
+    if (!encaja(n.numero, [nombre, n.categoria?.nombre, n.refCatastral])) continue;
+    res.push({ clave: n.id, calleId: n.calleId, calle: nombreCalle.get(n.calleId) ?? '', numero: n.numero, nombre, estado: n.tipo === 'vacio' ? 'nuevo-vacio' : 'nuevo', o: orden.get(n.calleId) ?? 0 });
+  }
+  return res.sort((a, b) => a.o - b.o || (a.numero ?? 1e6) - (b.numero ?? 1e6)).slice(0, limite).map(({ o: _o, ...e }) => e);
 }
 
 // ── Categorías (clasificación 2026) ──────────────────────────────────────────────────────────────────

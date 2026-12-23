@@ -50,26 +50,50 @@ export interface ExportacionRevisionGeneral {
   };
 }
 
-function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegistro, franquicia?: RevisionFranquiciaRegistro, digital?: RevisionDigitalRegistro): Record<string, string> {
+/**
+ * Valor vigente de cada campo de la fila (clave del perfil → texto), con la misma regla que el
+ * Excel de trabajo: corrección supervisada, después revisiones de categoría, franquicia y digital
+ * (solo para ocupados). Lo comparten el Excel de trabajo y el Excel final, para que no difieran.
+ */
+export function valoresVigentesRegistro(f: FilaRevisionGeneral, claves: readonly string[], categoria?: RevisionCategoriaRegistro, franquicia?: RevisionFranquiciaRegistro, digital?: RevisionDigitalRegistro): Record<string, string> {
   const valores = f.correccion?.valores;
-  const salida: Record<string, string> = {};
-  const cambiados: string[] = [];
   const digitales = decisionesDigitalValidas(digital?.decisiones);
-  for (const col of PERFIL_ITINERARIO_28.columnas) {
-    const original = datoRevisionGeneral(f.registro, col.clave);
-    const efectivo = datoRevisionGeneral(f.registro, col.clave, valores);
-    const decisionDigital = digitales[col.clave as CampoDigitalRegistro];
+  const salida: Record<string, string> = {};
+  for (const clave of claves) {
+    const efectivo = datoRevisionGeneral(f.registro, clave, valores);
+    const decisionDigital = digitales[clave as CampoDigitalRegistro];
     const corregido = f.estado === 'ocupado' && decisionDigital ? (decisionDigital.valor === 'si' ? '1' : '0')
-      : f.estado === 'ocupado' && col.clave === 'franquicia'
+      : f.estado === 'ocupado' && clave === 'franquicia'
       && (franquicia?.estado === 'aceptada' || franquicia?.estado === 'corregida')
       ? (franquicia.respuesta === 'si' ? '1' : '0')
       : f.estado === 'ocupado' && !!categoria
-        && (CLAVES_CATEGORIA as readonly string[]).includes(col.clave)
-        ? categoria.valores[col.clave] ?? efectivo : efectivo;
+        && (CLAVES_CATEGORIA as readonly string[]).includes(clave)
+        ? categoria.valores[clave] ?? efectivo : efectivo;
     // «LV»/«VACÍO» no es un nombre de negocio. Su valor de origen permanece
     // disponible únicamente en el Excel importado, no en el censo de trabajo.
-    salida[col.cabecera] = col.clave === 'nombre'
-      && f.estado === 'vacio' && nombreEsMarcaDeVacio(corregido) ? '' : corregido;
+    salida[clave] = clave === 'nombre' && f.estado === 'vacio' && nombreEsMarcaDeVacio(corregido) ? '' : corregido;
+  }
+  return salida;
+}
+
+/** Revisiones de Oficina vigentes para una fila en ESTA campaña (nunca de otro año). */
+export function revisionesVigentes(db: BaseDatos, fila: FilaRevisionGeneral, campanaId: string) {
+  return {
+    categoria: db.revisionesCategoriaRegistros?.[fila.id]?.campanaId === campanaId ? db.revisionesCategoriaRegistros[fila.id] : undefined,
+    franquicia: db.revisionesFranquiciaRegistros?.[fila.id]?.campanaId === campanaId ? db.revisionesFranquiciaRegistros[fila.id] : undefined,
+    digital: revisionDigitalRegistroVigente(db, fila, campanaId),
+  };
+}
+
+function filaDeTrabajo(f: FilaRevisionGeneral, categoria?: RevisionCategoriaRegistro, franquicia?: RevisionFranquiciaRegistro, digital?: RevisionDigitalRegistro): Record<string, string> {
+  const salida: Record<string, string> = {};
+  const cambiados: string[] = [];
+  const digitales = decisionesDigitalValidas(digital?.decisiones);
+  const vigentes = valoresVigentesRegistro(f, PERFIL_ITINERARIO_28.columnas.map((c) => c.clave), categoria, franquicia, digital);
+  for (const col of PERFIL_ITINERARIO_28.columnas) {
+    const original = datoRevisionGeneral(f.registro, col.clave);
+    const corregido = vigentes[col.clave];
+    salida[col.cabecera] = corregido;
     if (corregido !== original) cambiados.push(col.cabecera);
   }
   salida['ULIT · Registro origen'] = f.id;
@@ -120,12 +144,10 @@ export function exportarRevisionGeneral(
     .filter((f) => !itinerarioId || f.registro.itinerarioId === itinerarioId);
   return {
     columnas: COLUMNAS_REVISION_GENERAL_2026,
-    filas: auditadas.map((fila) => filaDeTrabajo(fila,
-      db.revisionesCategoriaRegistros?.[fila.id]?.campanaId === campanaId
-        ? db.revisionesCategoriaRegistros[fila.id] : undefined,
-      db.revisionesFranquiciaRegistros?.[fila.id]?.campanaId === campanaId
-        ? db.revisionesFranquiciaRegistros[fila.id] : undefined,
-      revisionDigitalRegistroVigente(db, fila, campanaId))),
+    filas: auditadas.map((fila) => {
+      const r = revisionesVigentes(db, fila, campanaId);
+      return filaDeTrabajo(fila, r.categoria, r.franquicia, r.digital);
+    }),
     resumen: {
       filas: auditadas.length,
       vacios: auditadas.filter((f) => f.estado === 'vacio').length,

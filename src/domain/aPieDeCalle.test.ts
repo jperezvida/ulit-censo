@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PartidaPrecenso, Precenso } from './precenso';
 import {
-  GRUPOS_CATEGORIA, anadirNuevo, borrarNuevo, buscarCategorias, corregir, crearSesion, csvSesion, desmarcar, editarNuevo, filasDe, ladosDe,
+  GRUPOS_CATEGORIA, anadirNuevo, borrarNuevo, buscarCategorias, buscarEnSesion, corregir, crearSesion, csvSesion, desmarcar, editarNuevo, filasCalle, filasDe, ladosDe,
   leerSesion, marcar, numeroSugerido, progreso, telefonoValido, terminarCalle,
 } from './aPieDeCalle';
 
@@ -134,5 +134,39 @@ describe('A pie de calle', () => {
     expect(leerSesion(JSON.stringify(s), { campanaId: 'c-2025', itinerarioId: 'it-1' })).toEqual({ ok: false, error: 'El archivo es de otra campaña o de otro itinerario.' });
     expect(leerSesion('{"formato":"otro"}').ok).toBe(false);
     expect(leerSesion('no es json').ok).toBe(false);
+  });
+  it('muestra la acera de lo anotado aunque la calle se planificara solo por un lado', () => {
+    let s = crearSesion(PRE, 'Censo 2026', T0);
+    expect(ladosDe(s, 'roble')).toEqual(['impar']);
+    s = anadirNuevo(s, { calleId: 'roble', numero: 8, tipo: 'negocio', nombre: 'Nuevo Par' }, T1).sesion;
+    expect(ladosDe(s, 'roble')).toEqual(['impar', 'par']);
+    expect(filasDe(s, 'roble', 'par')).toHaveLength(1);
+    let t = crearSesion(PRE, 'Censo 2026', T0);
+    t = corregir(t, 'p4', { numero: 10 }, T1);
+    expect(ladosDe(t, 'roble')).toEqual(['impar', 'par']);
+    expect(filasDe(t, 'roble', 'par').map((f) => f.numero)).toEqual([10]);
+  });
+  it('listado completo de la calle, ordenado por número, y número sugerido en «todos»', () => {
+    let s = crearSesion(PRE, 'Censo 2026', T0);
+    expect(filasCalle(s, 'olmo').map((f) => f.numero)).toEqual([3, 4, 5]);
+    expect(numeroSugerido(s, 'olmo', 'todos')).toBe(1);
+    s = marcar(s, 'p3', { tipo: 'esta' }, T1);
+    expect(numeroSugerido(s, 'olmo', 'todos')).toBe(6);
+    s = anadirNuevo(s, { calleId: 'olmo', numero: 7, tipo: 'negocio', nombre: 'Kiosco' }, T2).sesion;
+    expect(filasCalle(s, 'olmo').map((f) => f.numero)).toEqual([3, 4, 5, 7]);
+    expect(numeroSugerido(s, 'olmo', 'todos')).toBe(9);
+  });
+
+  it('busca en todo el itinerario por nombre (sin tildes), marca, lo que hay ahora o número', () => {
+    let s = crearSesion(PRE, 'Censo 2026', T0);
+    s = marcar(s, 'p2', { tipo: 'otro', nombre: 'Cafetería Nueva' }, T1);
+    s = anadirNuevo(s, { calleId: 'roble', numero: 9, tipo: 'vacio', fachadaM: 4 }, T2).sesion;
+    expect(buscarEnSesion(s, 'telefonia').map((e) => e.clave)).toEqual(['p1']);
+    expect(buscarEnSesion(s, 'cafeteria')).toMatchObject([{ clave: 'p2', estado: 'otro', calle: 'Calle del Olmo' }]);
+    expect(buscarEnSesion(s, 'bar sint').map((e) => e.clave)).toEqual(['p2']);
+    expect(buscarEnSesion(s, '9')).toMatchObject([{ calleId: 'roble', estado: 'nuevo-vacio', nombre: 'Local vacío' }]);
+    expect(buscarEnSesion(s, '7').map((e) => e.clave)).toEqual(['p4']);
+    expect(buscarEnSesion(s, '   ')).toEqual([]);
+    expect(buscarEnSesion(s, 'inexistente')).toEqual([]);
   });
 });

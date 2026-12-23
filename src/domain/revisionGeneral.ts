@@ -164,9 +164,14 @@ export function revisarRegistroGeneral(r: RegistroOrigen, valores?: Record<strin
 }
 
 /** Sólo las importaciones CONFIRMADAS de la campaña activa; sin cruzar con 2025 ni otras campañas. */
-export function auditarRevisionGeneral(db: BaseDatos, campanaId: string): ResultadoRevisionGeneral {
+/**
+ * `todasLasImportaciones`: incluye también el censo histórico importado de la campaña (solo lo usa
+ * el Excel final; la revisión general de Oficina sigue limitada a itinerarios y actualizaciones).
+ */
+export function auditarRevisionGeneral(db: BaseDatos, campanaId: string, opciones: { todasLasImportaciones?: boolean } = {}): ResultadoRevisionGeneral {
   const importaciones = new Map(Object.values(db.importaciones)
-    .filter((i) => i.campanaId === campanaId && i.estado === 'confirmada' && (i.tipo === 'C-excel-itinerario' || i.tipo === 'D-actualizacion'))
+    .filter((i) => i.campanaId === campanaId && i.estado === 'confirmada'
+      && (opciones.todasLasImportaciones ? i.tipo !== 'B-itinerarios-kml' && i.tipo !== 'E-conciliacion' : i.tipo === 'C-excel-itinerario' || i.tipo === 'D-actualizacion'))
     .map((i) => [i.id, i]));
   const filas = Object.values(db.registros)
     .filter((r) => importaciones.has(r.importacionId) && !r.exclusion)
