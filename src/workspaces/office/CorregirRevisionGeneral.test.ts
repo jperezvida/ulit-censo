@@ -8,7 +8,7 @@ const fila: FilaRevisionGeneral = {
   estado: 'vacio',
   registro: {
     id: 'r1', importacionId: 'imp', fila: 1, datos: {
-      'Local Vacío': '1', 'Long fachada': '3,5', 'Nombre del negocio': 'Antiguo',
+      'Dirección': 'Calle A', Num: '1', 'Local Vacío': '1', 'Long fachada': '3,5', 'Nombre del negocio': 'Antiguo',
       Actividad: 'Peluquería', Instagram: '1', Facebook: '0', Franquicia: '1',
     },
   },

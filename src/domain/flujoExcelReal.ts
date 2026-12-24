@@ -1,6 +1,6 @@
 import type { BaseDatos } from './db';
 import { crearItinerario, itinerariosDe } from './campanaOperativa';
-import { prepararLoteItinerarios, type LotePreparado } from './loteItinerarios';
+import { prepararLoteItinerarios, type ExcelLote, type LotePreparado } from './loteItinerarios';
 import { esArchivoSintetico } from '../data/xlsxSinteticoC1e';
 import type { Id, RegistroOrigen } from './types';
 
@@ -44,6 +44,7 @@ export interface PreparacionExcelReal {
 export async function prepararExcelReal(
   db: BaseDatos, campanaId: Id, personaId: Id,
   nombre: string, bytes: Uint8Array, codigo: string, parteAdicional: boolean,
+  decisiones?: ExcelLote['decisiones'],
 ): Promise<PreparacionExcelReal> {
   if (!/^.+\.xlsx$/i.test(nombre)) throw new Error('Se requiere un Excel .xlsx.');
   if (esArchivoSintetico(bytes)) throw new Error('No se permite incorporar un Excel ficticio en la campaña real.');
@@ -54,7 +55,7 @@ export async function prepararExcelReal(
     ? { db, itinerarioId: destino.itinerarioId }
     : crearItinerario(db, campanaId, { codigo: destino.codigo, nombre: `Itinerario ${destino.codigo}` }, { prefijo: 'real', porId: personaId });
   const lote = await prepararLoteItinerarios(preparado.db, campanaId,
-    [{ nombre, bytes, itinerarioId: preparado.itinerarioId }], personaId, parteAdicional);
+    [{ nombre, bytes, itinerarioId: preparado.itinerarioId, ...(decisiones ? { decisiones } : {}) }], personaId, parteAdicional);
   const informe = lote.archivos[0];
   const yaImportado = Object.values(db.importaciones).some((i) =>
     i.campanaId === campanaId && i.estado === 'confirmada' && i.huella === informe?.sha256);

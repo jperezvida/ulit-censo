@@ -12,7 +12,7 @@ vi.mock('../../store/revisionGeneralReal', () => ({
 function fila(nombre: string, fachada=''): FilaRevisionGeneral {
   const registro = {
     id: 'reg-prueba-27', importacionId: 'it1', itinerarioId: 'it1', fila: 27,
-    datos: { 'Local Vacío': '1', 'Nombre del negocio': nombre, 'Long fachada': fachada },
+    datos: { 'Dirección': 'Calle A', Num: '1', 'Local Vacío': '1', 'Nombre del negocio': nombre, 'Long fachada': fachada },
   };
   return {
     id: registro.id, registro, archivo: 'IT1.xlsx', itinerario: 'IT1',

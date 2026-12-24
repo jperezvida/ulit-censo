@@ -10,7 +10,8 @@ import { PERFIL_CENSO_27, PERFIL_ITINERARIO_28 } from './xlsx/perfilesImportacio
 export type TipoIncidenciaGeneral =
   | 'estado-ausente' | 'estado-invalido' | 'vacio-con-nombre'
   | 'vacio-sin-fachada' | 'vacio-con-clasificacion' | 'vacio-con-franquicia'
-  | 'vacio-con-digital' | 'vacio-con-observaciones' | 'ocupado-sin-nombre' | 'ocupado-con-fachada';
+  | 'vacio-con-digital' | 'vacio-con-observaciones' | 'ocupado-sin-nombre' | 'ocupado-con-fachada'
+  | 'numero-ausente' | 'numero-invalido' | 'negocio-repetido-en-portal';
 
 export interface IncidenciaGeneral {
   tipo: TipoIncidenciaGeneral;
@@ -112,6 +113,47 @@ function indicioPositivo(valor: string): boolean {
   return !!v && !['0', '0.0', '0,0', 'no', 'n', 'false', 'falso', '-'].includes(v);
 }
 
+/**
+ * Incidencias que la Revisión general aún no puede corregir desde la aplicación (no hay corrección
+ * de número de portal ni exclusión de filas en el servidor). Se muestran como errores, pero no
+ * impiden empezar la categorización hasta que exista esa corrección.
+ */
+export const INCIDENCIAS_SIN_CORRECCION: ReadonlySet<TipoIncidenciaGeneral> = new Set<TipoIncidenciaGeneral>([
+  'numero-ausente', 'numero-invalido', 'negocio-repetido-en-portal',
+]);
+
+/** Filas de un itinerario con incidencias de Fase 1: las que bloquean y las que solo se avisan. */
+export function pendientesFase1(resultado: ResultadoRevisionGeneral, itinerario: string): { bloquean: number; avisan: number } {
+  let bloquean = 0; let avisan = 0;
+  for (const f of resultado.filas) {
+    if (f.itinerario !== itinerario || !f.incidencias.length) continue;
+    if (f.incidencias.some((i) => !INCIDENCIAS_SIN_CORRECCION.has(i.tipo))) bloquean++;
+    else avisan++;
+  }
+  return { bloquean, avisan };
+}
+
+/**
+ * Número de portal. «s/n» es un dato válido: el local no tiene número. Una celda vacía, un cero o un
+ * texto que no es un portal son errores que se revisan antes de categorizar (no se inventa el número).
+ * Si la columna está vacía pero la dirección incluye cifras, el número puede venir en la dirección: no se avisa.
+ */
+export function revisarNumeroPortal(numero: string, direccion = ''): IncidenciaGeneral | null {
+  const v = numero.trim();
+  if (!v) {
+    if (/\d/.test(direccion)) return null;
+    return { tipo: 'numero-ausente', titulo: 'Falta el número de portal',
+      detalle: 'La columna del número está vacía. Indicar el número o «s/n» si el local no tiene número.' };
+  }
+  if (/^s\s*\/\s*n\.?$/i.test(v)) return null;
+  const valido = /^\d{1,5}(?:[.,]0+)?\s*(?:[a-z]{1,3}|bis|dup\.?)?$/i.test(v) && Number.parseInt(v, 10) > 0
+    || /^\d{1,5}\s*[-–/]\s*\d{1,5}$/.test(v) && Number.parseInt(v, 10) > 0
+    || /^km\.?\s*\d+([.,]\d+)?$/i.test(v);
+  if (valido) return null;
+  return { tipo: 'numero-invalido', titulo: 'Número de portal no válido',
+    detalle: `El valor «${v}» no es un número de portal. Si el local no tiene número, debe constar «s/n».` };
+}
+
 export function revisarRegistroGeneral(r: RegistroOrigen, valores?: Record<string, string>): { estado: FilaRevisionGeneral['estado']; incidencias: IncidenciaGeneral[] } {
   const dato = (clave: string) => datoRevisionGeneral(r, clave, valores);
   const vacio = dato('vacio');
@@ -119,6 +161,8 @@ export function revisarRegistroGeneral(r: RegistroOrigen, valores?: Record<strin
   const fachada = dato('fachada');
   const incidencias: IncidenciaGeneral[] = [];
   const aviso = (tipo: TipoIncidenciaGeneral, titulo: string, detalle: string) => incidencias.push({ tipo, titulo, detalle });
+  const portal = revisarNumeroPortal(dato('numero'), dato('direccion'));
+  if (portal) incidencias.push(portal);
 
   // No inventar estado ante celdas ausentes, ambiguas o incorrectas.
   if (!vacio) {
@@ -186,12 +230,29 @@ export function auditarRevisionGeneral(db: BaseDatos, campanaId: string, opcione
         archivo: importaciones.get(registro.importacionId)?.archivo ?? 'Excel importado',
         itinerario: db.itinerarios[registro.itinerarioId ?? '']?.codigo ?? 'Sin itinerario',
         direccion: datoRevisionGeneral(registro, 'direccion', valores) || 'Sin calle consignada',
-        numero: datoRevisionGeneral(registro, 'numero', valores) || 's/n',
+        // Sin número consignado no es «s/n» (que sí es un dato): se muestra como tal.
+        numero: datoRevisionGeneral(registro, 'numero', valores) || 'sin número',
         nombre: nombreEsMarcaDeVacio(datoRevisionGeneral(registro, 'nombre', valores))
           ? '' : datoRevisionGeneral(registro, 'nombre', valores),
         estado, incidencias, correccion: vigente,
       };
     });
+  // El mismo negocio dos veces en el mismo portal del mismo itinerario suele ser una fila copiada.
+  // Varios negocios DISTINTOS en un portal son normales y no se avisan; tampoco varios vacíos.
+  const porNegocio = new Map<string, FilaRevisionGeneral[]>();
+  for (const f of filas) {
+    if (f.estado !== 'ocupado' || !f.nombre.trim() || !f.registro.itinerarioId) continue;
+    const k = [f.registro.itinerarioId, normalizar(f.direccion), normalizar(f.numero), normalizar(f.nombre)].join('|');
+    porNegocio.set(k, [...(porNegocio.get(k) ?? []), f]);
+  }
+  for (const grupo of porNegocio.values()) {
+    if (grupo.length < 2) continue;
+    for (const f of grupo) {
+      const otras = grupo.filter((g) => g !== f).map((g) => g.registro.fila).join(', ');
+      f.incidencias.push({ tipo: 'negocio-repetido-en-portal', titulo: 'Negocio repetido en el mismo portal',
+        detalle: `«${f.nombre}» aparece también en la fila ${otras} de este itinerario, en el mismo portal. Comprobar si es una fila copiada.` });
+    }
+  }
   const incidenciasPorTipo: ResultadoRevisionGeneral['incidenciasPorTipo'] = {};
   for (const f of filas) for (const inc of f.incidencias) {
     incidenciasPorTipo[inc.tipo] = (incidenciasPorTipo[inc.tipo] ?? 0) + 1;

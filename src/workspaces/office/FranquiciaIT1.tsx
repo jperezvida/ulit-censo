@@ -9,8 +9,8 @@ import {
   prepararFranquiciasIT1, pendientesFranquiciaIT1,
   type DecisionFranquiciaIT1,
 } from '../../domain/revisionFranquiciaIT1';
-import { AvisoFase1Pendiente, SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
-import { auditarRevisionGeneral } from '../../domain/revisionGeneral';
+import { AvisoFase1Pendiente, BloqueoFase1, SelectorItinerario, useItinerarioRevision } from './SelectorItinerario';
+import { auditarRevisionGeneral, pendientesFase1 } from '../../domain/revisionGeneral';
 import '../../styles/franquicia-it1.css';
 
 const SIN_COLA: DecisionFranquiciaIT1[] = [];
@@ -22,12 +22,23 @@ export default function FranquiciaIT1() {
   const todas = useMemo(() => campana ? prepararFranquiciasIT1(db, campana.id) : [], [db, campana?.id]);
   const codigos = useMemo(() => todas.map((f) => f.fila.itinerario), [todas]);
   const sel = useItinerarioRevision(codigos);
-  // Fase 1 sin resolver en este itinerario: avisar (sin bloquear) antes de revisar aquí.
-  const fase1 = useMemo(() => campana ? auditarRevisionGeneral(db, campana.id).filas
-    .filter((f) => f.itinerario === sel.actual && f.incidencias.length).length : 0, [db, campana?.id, sel.actual]);
-  // `key`: al cambiar de itinerario no se arrastran saltos, búsqueda ni ficha abierta.
+  const fuente = useFuenteOficina();
+  // Fase 1 del itinerario: con errores corregibles y sin empezar, no se puede empezar aquí.
+  const fase1 = useMemo(() => campana ? pendientesFase1(auditarRevisionGeneral(db, campana.id), sel.actual)
+    : { bloquean: 0, avisan: 0 }, [db, campana?.id, sel.actual]);
+  const enCola = fuente?.estadoColaFranquiciaIT1?.pendientes;
+  const iniciada = useMemo(() => todas.some((f) => f.fila.itinerario === sel.actual
+    && (!!f.revision || !!enCola?.some((d) => d.ids.includes(f.fila.id)))), [todas, sel.actual, enCola]);
+  const selector = <SelectorItinerario {...sel} />;
+  if (fase1.bloquean > 0 && !iniciada) {
+    return <div className="col" style={{ gap: 12 }}>
+      {selector}
+      <BloqueoFase1 itinerario={sel.actual} pendientes={fase1} que="la revisión de franquicias" />
+    </div>;
+  }
+  // `key`: al cambiar de itinerario no se arrastra el estado de la pantalla.
   return <FranquiciaItinerario key={sel.actual} itinerario={sel.actual}
-    selector={<><SelectorItinerario {...sel} /><AvisoFase1Pendiente itinerario={sel.actual} pendientes={fase1} /></>} />;
+    selector={<>{selector}<AvisoFase1Pendiente itinerario={sel.actual} pendientes={fase1.bloquean + fase1.avisan} /></>} />;
 }
 
 function FranquiciaItinerario({ itinerario, selector }: { itinerario: string; selector: ReactNode }) {

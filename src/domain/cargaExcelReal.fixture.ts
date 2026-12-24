@@ -31,7 +31,7 @@ export function baseReal(): { db: BaseDatos; personaId: string; calles: string[]
   return { db, personaId, calles };
 }
 
-export async function excel(filas: { calle: string; num: number; nombre?: string; vacio?: boolean }[]): Promise<Uint8Array> {
+export async function excel(filas: { calle: string; num: number | string | null; nombre?: string; vacio?: boolean }[]): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Datos');
   const cols = PERFIL_ITINERARIO_28.columnas;

@@ -5,6 +5,8 @@ import { leerEspacioPaginado, LecturaPaginadaNoDisponible } from './lecturaPagin
 
 export const ESPACIO_EXCEL_REAL = 'real-medina-del-campo-2026';
 export const MAX_CAMBIOS_EXCEL_REAL = { entidades: 3000, bytes: 3800000, filas: 700 } as const;
+/** Versión de las reglas de importación que exige esta aplicación (migración 0021). */
+export const REGLAS_EXCEL_REAL = 21;
 
 /** Solo métricas agregadas; nunca transmite ni registra los textos del Excel. */
 export interface DiagnosticoTamanoExcel {
@@ -72,6 +74,8 @@ export interface CapacidadExcelReal {
   maxBytesCambios: number;
   maxEntidades: number;
   maxFilas: number;
+  /** Versión de reglas que declara el servidor (21 = migración 0021). */
+  reglas?: number;
 }
 
 export interface GuardadoExcelReal {
@@ -94,7 +98,10 @@ export async function consultarCapacidadExcel(cliente: SupabaseClient): Promise<
       !['coordinador', 'administrador'].includes(x.rol ?? '') ||
       x.maxBytesCambios !== MAX_CAMBIOS_EXCEL_REAL.bytes ||
       x.maxEntidades !== MAX_CAMBIOS_EXCEL_REAL.entidades ||
-      x.maxFilas !== MAX_CAMBIOS_EXCEL_REAL.filas) return null;
+      x.maxFilas !== MAX_CAMBIOS_EXCEL_REAL.filas ||
+      // 0021: un local por fila, s/n, sin mezclar años y exclusión de copias. Sin esas reglas en el
+      // servidor, el guardado se rechazaría: no se ofrece.
+      (x.reglas ?? 0) < REGLAS_EXCEL_REAL) return null;
   return x as CapacidadExcelReal;
 }
 
