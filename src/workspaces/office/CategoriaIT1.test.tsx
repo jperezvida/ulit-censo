@@ -9,6 +9,7 @@ import { guardarCategoriaIT1, type CambioCategoriaIT1 } from '../../store/catego
 import { crearColaCategoriaIT1, type EstadoColaCategoriaIT1 } from '../../store/colaCategoriaIT1';
 import { capacidadCategoriaIT1 } from '../../store/categoriaIT1Real';
 import CategoriaIT1 from './CategoriaIT1';
+import { pulsarAlPintar } from '../../test-pulsar-al-pintar';
 import { sugerirPorNombre } from '../../domain/buscador';
 import { ID_CATALOGO_2026 } from '../../domain/catalogo2026';
 import { categoriasDelCatalogo, OPCIONES_CATEGORIAS_2026,
@@ -123,6 +124,13 @@ describe('Oficina · categorización IT1 en dos pasos',()=>{
         valores,porId:'responsable',fecha:'2026-11-16T10:00:00Z',
       },
     }));
+  });
+
+  it('una tecla en el mismo instante en que se habilita el botón no se pierde', async()=>{
+    render(<Pantalla/>);
+    const boton=()=>within(paso1()).getByRole('button',{name:/Correcta/}) as HTMLButtonElement;
+    await pulsarAlPintar(()=>!boton().disabled,{key:'Enter'});
+    await waitFor(()=>expect(guardarCategoriaIT1).toHaveBeenCalledWith('r1',20,'aceptar',expect.any(Object)));
   });
 
   it('paso 1 muestra solo negocios con categoría del Excel; los vacíos no aparecen', async()=>{

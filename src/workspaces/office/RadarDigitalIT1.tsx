@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Ban, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPaste, Download, ExternalLink, History,
@@ -666,7 +666,8 @@ export default function RadarDigitalIT1() {
   };
 
   // Atajos globales (nunca mientras se escribe en un campo).
-  useEffect(() => {
+  // `useLayoutEffect`: el teclado cambia a la vez que la pantalla; diferido, una tecla inmediata usaba el estado anterior.
+  useLayoutEffect(() => {
     const teclado = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) {
         if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && deshacer && !enCampoDeTexto(ev.target)) { ev.preventDefault(); deshacerUltimo(); }
