@@ -1,4 +1,4 @@
--- ULIT Censo · 0023 · Varios municipios y años. NO APLICADA: requiere autorización expresa.
+-- ULIT Censo · 0023 · Varios municipios y años (aplicada el 24-12-2026)
 --
 -- Cada municipio nuevo es un ESPACIO propio, con sus personas y sus permisos. Medina no cambia: conserva
 -- `gestion_censos = false` y ninguna función de aquí escribe en su espacio.
