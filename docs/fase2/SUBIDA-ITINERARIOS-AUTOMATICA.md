@@ -68,8 +68,7 @@ Prueba en un PostgreSQL 16 local (no en Supabase), con el esquema de las migraci
 
 ## Pendiente
 
-- Aplicar la 0021 en Supabase (autorización independiente) y desplegar a la vez la aplicación.
-- Filas ya subidas: los 12 «s/n» siguen sin local; se pueden crear con una operación trazada como
-  las anteriores, si se autoriza.
-- Corrección de número de portal y exclusión de filas ya subidas desde la Revisión general (nueva
-  migración), para que esos errores también bloqueen.
+- Hecho el 24-12-2026: migración 0021 aplicada y aplicación desplegada; creados los 12 locales «s/n» ya subidos.
+- Corrección del número de portal desde la Revisión general: preparada (migración 0022, sin aplicar).
+  Véase `REVISION-GENERAL-MEDINA-2026.md`.
+- Exclusión de filas repetidas ya subidas desde la aplicación: sin hacer; hoy solo se avisan.
