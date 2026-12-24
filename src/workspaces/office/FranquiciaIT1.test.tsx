@@ -105,6 +105,23 @@ describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
       {accion:'resolver',ids:['reg-22'],respuesta:'no'},expect.any(Number)));
   });
 
+  it('Enter en el mismo instante en que se habilita el botón no se pierde',async()=>{
+    render(<Pantalla/>);
+    const boton=screen.getByRole('button',{name:/Correcto/}) as HTMLButtonElement;
+    expect(boton).toBeDisabled();
+    // Máquina lenta: cada consulta del reloj avanza 10 ms, así React cede el turno tras pintar y deja los
+    // efectos diferidos para después. Se pulsa justo en ese hueco (falló así en la integración continua).
+    let reloj=performance.now();
+    const lento=vi.spyOn(performance,'now').mockImplementation(()=>(reloj+=10));
+    await new Promise<void>((listo)=>{
+      const mirar=new MutationObserver(()=>{ if(boton.disabled) return; mirar.disconnect();
+        fireEvent.keyDown(document.body,{key:'Enter'}); listo(); });
+      mirar.observe(document.body,{subtree:true,attributes:true,childList:true});
+    });
+    lento.mockRestore();
+    await waitFor(()=>expect(guardarFranquiciaIT1).toHaveBeenCalledWith(expect.objectContaining({accion:'aceptar'}),expect.any(Number)));
+  });
+
   it('misma ficha y punto de atención al avanzar: solo cambian nombre, valor y contador',async()=>{
     render(<Pantalla/>);
     await waitFor(()=>expect(screen.getByRole('button',{name:/Correcto/})).toBeEnabled());
