@@ -66,7 +66,6 @@ alterada y la repetición se rechazan sin aplicar nada.
 
 ## Pendiente
 
-- **Calles que faltan en el callejero**: Plaza Mayor de la Hispanidad (45 filas), C. Doña Leonor (6) y
-  Pozo de la Nevera (1). Hay que darlas de alta (`altaCalle`) con su trazado de OpenStreetMap; la consulta a
-  Overpass falló en esta sesión. No se inventan geometrías.
+- ~~Calles que faltan en el callejero~~: resuelto el 23-12-2026 con el callejero oficial del INE (Plaza Mayor
+  de la Hispanidad, Doña Leonor y Pozo de la Nieve). Ver `CALLEJERO-OFICIAL-INE.md`.
 - 24 filas `direccion-repetida-en-archivo` y 17 sin número o número dudoso: revisión manual.
