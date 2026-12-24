@@ -87,8 +87,8 @@ export default function EspacioOficina({ municipal = false }: { municipal?: bool
         <header className="ofi-cab">
           <Link to="/oficina" className="btn s fantasma" aria-label="Volver a los itinerarios"><ChevronLeft size={15} /> Itinerarios</Link>
           <div className="ofi-cab-tit">
-            <b>{it ? `${it.codigo} · ${it.nombre}` : 'Vista general municipal'}</b>
-            <span className="muted">{campana.nombre} · {fmt(filasIt.length)} registros{municipal ? ' · todos los itinerarios' : ''}</span>
+            <b>{it ? `${it.codigo} · ${it.nombre}` : 'Todos los itinerarios'}</b>
+            <span className="muted">{campana.nombre} · {fmt(filasIt.length)} registros</span>
           </div>
           {it && <EstadoRevision estado={estado} />}
           {it && cierre && (

@@ -67,7 +67,7 @@ PR de revisión, sin aplicar.
 5. Verificar visualmente la bandeja en escritorio y móvil, contra los
    totales de esta ficha.
 
-## Número de portal y filas sin local (migración 0022, pendiente de autorización)
+## Número de portal y filas sin local (migración 0022, aplicada el 24-12-2026)
 
 - Una sola entrada: las «filas sin local» son una incidencia más de la Revisión general (antes tenían su
   propio botón en Oficina). La consulta antigua solo se ofrece si hay filas de otras importaciones.
@@ -75,7 +75,7 @@ PR de revisión, sin aplicar.
   Al guardar se crea también su local de 2026, en la misma operación, con copia previa e historial. El Excel
   original no cambia. Varios negocios pueden compartir portal; el mismo negocio en el mismo portal se rechaza.
 - Un número en blanco impide **empezar** la categorización y las franquicias de ese itinerario; «s/n» no.
-- Migración: `docs/persistencia/sql/20261224_0022_numero_portal_revision_general.sql`. Debe aplicarse antes de
-  desplegar la aplicación: sin ella el campo aparece deshabilitado y el itinerario no podría desbloquearse.
-- Probada en un PostgreSQL local con datos ficticios; no aplicada en Supabase.
+- Migración: `docs/persistencia/sql/20261224_0022_numero_portal_revision_general.sql`. Sin ella el campo
+  aparece deshabilitado y el itinerario no podría desbloquearse.
+- Probada en un PostgreSQL local con datos ficticios y, ya aplicada, con un ensayo revertido en el espacio real.
 - Rangos («12-14») y «Km» no se admiten como número corregido: el modelo de portal no los representa.

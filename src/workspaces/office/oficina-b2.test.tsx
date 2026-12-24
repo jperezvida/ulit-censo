@@ -100,7 +100,10 @@ describe('B2 · Oficina organizada por itinerarios (interfaz)', () => {
     expect(within(it1).getByRole('button', { name: /Franquicias: 0 revisados, \d+ pendientes/ })).toBeInTheDocument();
     const it2 = screen.getByRole('article', { name: 'Itinerario IT-2' });
     expect(within(it2).getByText(/1 sin locales/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Vista general municipal/ })).toBeInTheDocument();
+    // Arriba solo queda la Revisión general: el Radar es «Presencia digital» y buscar en todos va al final.
+    expect(screen.queryByRole('button', { name: /Radar Digital|Vista general municipal/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Buscar en todos/ }));
+    expect(ruta).toBe('/oficina/municipal?tarea=todos&filtro=todos');
   });
 
   it('escenario 1 · abre un itinerario con campo terminado y oficina pendiente', () => {
@@ -174,6 +177,6 @@ describe('B2 · Oficina organizada por itinerarios (interfaz)', () => {
   it('los enlaces antiguos de la bandeja llevan a la vista municipal con la tarea equivalente', () => {
     montar('/oficina?vista=dudosos');
     expect(ruta).toBe('/oficina/municipal?tarea=incidencias&filtro=pendientes');
-    expect(screen.getByText('Vista general municipal')).toBeInTheDocument();
+    expect(screen.getByText('Todos los itinerarios')).toBeInTheDocument();
   });
 });

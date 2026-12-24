@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BadgeCheck, Check, ClipboardCheck, Clock, Globe, Lock, Map, Store, Tags } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BadgeCheck, Check, ClipboardCheck, Clock, Globe, Lock, Search, Store, Tags } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { ESTADO_OFICINA_TXT } from '../../domain/bloqueo';
 import type { Contador, ResumenItinerario } from '../../domain/oficina';
@@ -32,17 +32,10 @@ export default function PanelItinerarios() {
           <button className={`btn${porRevisar ? ' primario' : ''}`} onClick={() => nav('/oficina/revision-general')} title="Errores de los Excel incorporados: número de portal, vacíos, metros, filas sin local…">
             <ClipboardCheck size={15} /> Revisión general{porRevisar > 0 && ` · ${fmt(porRevisar)} por revisar`}
           </button>
-          {campana.anio === 2026 && <button className="btn" onClick={() => nav('/oficina/radar-digital-it1')}
-            title="Radar Digital: investigación de todos los negocios ocupados de la campaña 2026">
-            <Globe size={15} /> Radar Digital
-          </button>}
-          <button className="btn" onClick={() => nav('/oficina/municipal')} title="Todos los registros de la campaña, sin separar por itinerario">
-            <Map size={15} /> Vista general municipal
-          </button>
         </div>
       </header>
 
-      {its.length === 0 && <div className="t-info">Esta campaña no tiene itinerarios. Puedes trabajar en la vista general municipal.</div>}
+      {its.length === 0 && <div className="t-info">Esta campaña no tiene itinerarios. Puedes trabajar con todos sus locales juntos.</div>}
 
       <div className="ofi-tarjetas">
         {its.map((r) => (
@@ -53,9 +46,13 @@ export default function PanelItinerarios() {
       {fuera && (
         <div className="t-info aviso" style={{ marginTop: 16 }}>
           <AlertTriangle size={15} /> {fmt(fuera.total)} registro(s) no pertenecen a ningún itinerario de la campaña.
-          <button className="btn s" style={{ marginLeft: 'auto' }} onClick={() => nav('/oficina/municipal?tarea=todos&filtro=todos&sinIt=1')}>Ver en la vista municipal</button>
+          <button className="btn s" style={{ marginLeft: 'auto' }} onClick={() => nav('/oficina/municipal?tarea=todos&filtro=todos&sinIt=1')}>Ver registros</button>
         </div>
       )}
+
+      <button className="btn fantasma ofi-buscar-todos" onClick={() => nav('/oficina/municipal?tarea=todos&filtro=todos')}>
+        <Search size={15} /> {its.length ? '¿No sabes en qué itinerario está un local? Buscar en todos' : 'Ver todos los locales'}
+      </button>
     </div>
   );
 }
