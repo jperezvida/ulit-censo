@@ -5,7 +5,8 @@ import PantallaAcceso from './PantallaAcceso';
 import { clienteServidor } from '../../store/clienteSupabase';
 import { AlmacenSupabase, aplicarCambios } from '../../store/almacenSupabase';
 import { conTiempoMaximo } from '../../store/conTiempoMaximo';
-import { leerEspacioPaginado, LecturaPaginadaNoDisponible } from '../../store/lecturaPaginada';
+import { ESPACIO_MEDINA, leerEspacioPaginado, LecturaPaginadaNoDisponible } from '../../store/lecturaPaginada';
+import { consultarCensos, type CapacidadCensos } from '../../store/censosReal';
 import type { CambioDigitalReal } from '../../store/revisionDigitalReal';
 import type { CambioRevisionGeneralReal } from '../../store/revisionGeneralReal';
 import { guardarCategoriaIT1, type CambioCategoriaIT1 } from '../../store/categoriaIT1Real';
@@ -18,7 +19,9 @@ import { verificarEspacio, personaEspacio } from '../../domain/espacios';
 import type { BaseDatos } from '../../domain/db';
 import type { Rol } from '../../domain/types';
 
-const ESPACIO_REAL = 'real-medina-del-campo-2026';
+/** Último municipio abierto en este navegador (solo su identificador). */
+const CLAVE_ESPACIO = 'ulit-censo:espacio';
+const espacioRecordado = () => { try { return localStorage.getItem(CLAVE_ESPACIO) || ESPACIO_MEDINA; } catch { return ESPACIO_MEDINA; } };
 
 interface Lectura {
   db: BaseDatos;
@@ -41,6 +44,8 @@ export default function AplicacionUnica() {
   const [correo, setCorreo] = useState('');
   const [contrasena, setContrasena] = useState('');
   const [campanaId, setCampanaId] = useState('');
+  const espacioRef = useRef(espacioRecordado());
+  const [censos, setCensos] = useState<CapacidadCensos | null>(null);
   const colaCategoriaRef = useRef<ReturnType<typeof crearColaCategoriaIT1> | null>(null);
   const [estadoColaCategoriaIT1, setEstadoColaCategoriaIT1] = useState<EstadoColaCategoriaIT1>({
     pendientes: [], error: '',
@@ -75,25 +80,34 @@ export default function AplicacionUnica() {
     if (falloSesion) throw new Error('No se ha podido validar la sesión.');
     if (!data.session?.user) { setSinSesion(true); throw new Error('Inicie sesión para entrar en ULIT Censo.'); }
     setSinSesion(false);
+    // Sin la migración 0023 (o si no responde) devuelve null y la aplicación sigue como siempre.
+    const capacidad = await consultarCensos(cliente);
+    setCensos(capacidad);
+    if (capacidad?.espacios.length && !capacidad.espacios.some((e) => e.id === espacioRef.current)) {
+      espacioRef.current = (capacidad.espacios.find((e) => e.id === ESPACIO_MEDINA) ?? capacidad.espacios[0]).id;
+    }
+    const espacioId = espacioRef.current;
+    const medina = espacioId === ESPACIO_MEDINA;
     setFaseCarga('Cargando el censo real por bloques seguros…');
     const { db, info } = await conTiempoMaximo(
       async (signal) => {
         try {
-          return await leerEspacioPaginado(cliente, ESPACIO_REAL, signal, (n) =>
+          return await leerEspacioPaginado(cliente, espacioId, signal, (n) =>
             setFaseCarga(`Cargando el censo real… ${n.toLocaleString('es-ES')} entidades comprobadas`));
         } catch (e) {
           // Compatibilidad temporal: si 0011 no está instalado se intenta la RPC
           // original UNA sola vez, también con un límite global de tiempo.
           if (!(e instanceof LecturaPaginadaNoDisponible) || signal.aborted) throw e;
           setFaseCarga('Lectura por bloques pendiente de instalar. Probando conexión anterior…');
-          return await new AlmacenSupabase(cliente, ESPACIO_REAL).leer(signal);
+          return await new AlmacenSupabase(cliente, espacioId).leer(signal);
         }
-      }, 32000,
+      }, medina ? 32000 : 90000,
       'El servidor tardó demasiado en entregar el censo. La sesión sigue protegida. Pulsa «Comprobar acceso de nuevo»; no se ha modificado ningún dato.',
     );
-    if (!db || info.tipo !== 'real' || info.espacioId !== ESPACIO_REAL ||
-        db.meta.espacioId !== ESPACIO_REAL || verificarEspacio(db, 'real').length ||
-        personaEspacio(db)?.id !== info.personaId ||
+    if (!db || info.tipo !== 'real' || info.espacioId !== espacioId ||
+        db.meta.espacioId !== espacioId || verificarEspacio(db, 'real').length ||
+        // En los municipios nuevos trabajan varias personas: basta con constar en el censo.
+        (medina ? personaEspacio(db)?.id !== info.personaId : !db.personas[info.personaId]) ||
         !['administrador','coordinador','revisor','investigador'].includes(info.rol)) {
       throw new Error('La cuenta no tiene acceso a un espacio auténtico verificable.');
     }
@@ -132,6 +146,22 @@ export default function AplicacionUnica() {
     catch (e) { setLectura(null); setError(e instanceof Error ? e.message : String(e)); }
     finally { setCargando(false); }
   };
+
+  /** Abre otro municipio. Si falla, se vuelve al anterior con «Comprobar acceso de nuevo». */
+  const elegirEspacio = useCallback(async (id: string) => {
+    if (colaCategoriaRef.current?.consultar().pendientes.length || colaFranquiciaRef.current?.consultar().pendientes.length)
+      throw new Error('Hay decisiones pendientes de guardar. Espera a que terminen antes de cambiar de municipio.');
+    const anterior = espacioRef.current;
+    // Las colas guardan la versión del espacio anterior: no pueden pasar al nuevo.
+    colaCategoriaRef.current = null; colaFranquiciaRef.current = null;
+    espacioRef.current = id;
+    setCargando(true); setError(null); setLectura(null); setCampanaId('');
+    try {
+      await recargar();
+      try { localStorage.setItem(CLAVE_ESPACIO, espacioRef.current); } catch { /* sin almacenamiento: solo no se recuerda */ }
+    } catch (e) { espacioRef.current = anterior; setError(e instanceof Error ? e.message : String(e)); }
+    finally { setCargando(false); }
+  }, [recargar]);
 
   // La respuesta de la RPC aporta la entidad completa, versión y auditoría.
   // No disparar otra lectura de ~9.000 entidades al terminar cada guardado.
@@ -236,9 +266,10 @@ export default function AplicacionUnica() {
     versionReal: lectura.version, elegirCampana: setCampanaId, recargarReal: recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1,
+    gestionCensos: lectura.db.meta.espacioId !== ESPACIO_MEDINA, censos, elegirEspacio,
     // Ninguna escritura genérica sobre datos auténticos. IT1/2026 utiliza RPC específica.
     aplicar: () => false,
-  }) : null, [lectura, actual, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
+  }) : null, [lectura, actual, censos, elegirEspacio, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1]);
 

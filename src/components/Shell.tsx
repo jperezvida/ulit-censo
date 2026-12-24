@@ -22,6 +22,8 @@ export function Shell() {
   const ficha = useFichaLocal();
   const nav = useNavigate();
   const [menu, setMenu] = useState(false);
+  const areas = AREAS.filter((a) => a.to !== '/oficina' || !fuente?.gestionCensos);
+  const otros = fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && e.version > 0) ?? [];
   const admin = fuente?.roles.includes('administrador') ?? false;
 
   return <div className="shell">
@@ -44,11 +46,17 @@ export function Shell() {
                 <span>{c.nombre}</span><span className="muted mono">{c.tipo==='historico-importado'?'importado':c.tipo}</span>
               </button>)}
           </div>)}
+          {otros.length > 0 && <div className="menu-grupo">
+            <div className="rotulo sin-linea">Otros municipios</div>
+            {otros.map((e) => <button key={e.id} className="menu-item"
+              onClick={() => { setMenu(false); void fuente?.elegirEspacio?.(e.id).catch((x) => window.alert(x instanceof Error ? x.message : String(x))); }}>
+              <span>{e.nombre}</span></button>)}
+          </div>}
           <div className="menu-nota muted">{campanas.length} campañas en {municipio.nombre}</div>
         </div>}
       </div>
       <nav className="espacios" aria-label="Espacios de trabajo">
-        {AREAS.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>`espacio ${isActive?'on':''}`}>
+        {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>`espacio ${isActive?'on':''}`}>
           <I size={16}/><span>{txt}</span>
         </NavLink>)}
       </nav>
@@ -77,7 +85,7 @@ export function Shell() {
     )}
     <main className="contenido"><Outlet /></main>
     <nav className="nav-inferior" aria-label="Espacios">
-      {AREAS.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>isActive?'on':''}>
+      {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>isActive?'on':''}>
         <I size={19}/><span>{txt}</span>
       </NavLink>)}
     </nav>

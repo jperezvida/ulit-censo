@@ -46,7 +46,7 @@ export default function ExcelItinerariosReal() {
     : { error: 'Seleccione la campaña de 2026.', yaIncorporado: false, itinerarioId: null, codigo: '' },
     [db, campana, codigo, parte]);
   const permitir = db.meta.espacio === 'real' && campana?.anio === 2026 &&
-    campana?.tipo === 'actualizacion' && fuente?.soloLectura === true;
+    campana?.tipo === 'actualizacion' && fuente?.soloLectura === true && !fuente.gestionCensos;
   const informe = analisis?.lote.archivos[0];
   const registros = useMemo(() => {
     if (!analisis) return [];

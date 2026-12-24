@@ -54,15 +54,15 @@ const CAMPAÑA_2026 = 'real-camp-medina-2026-censo-medina-del-campo-2026';
  * prepara y se compara siempre contra esta lectura, no contra la copia en pantalla (que puede
  * llevar revisiones de Oficina aplicadas localmente).
  */
-export async function leerCensoReal(cliente: SupabaseClient): Promise<{ db: BaseDatos; info: InfoEspacioRemoto }> {
+export async function leerCensoReal(cliente: SupabaseClient, espacioId = ESPACIO_EXCEL_REAL): Promise<{ db: BaseDatos; info: InfoEspacioRemoto }> {
   let r: { db: BaseDatos | null; info: InfoEspacioRemoto };
   try {
-    r = await leerEspacioPaginado(cliente, ESPACIO_EXCEL_REAL);
+    r = await leerEspacioPaginado(cliente, espacioId);
   } catch (e) {
     if (!(e instanceof LecturaPaginadaNoDisponible)) throw e;
-    r = await new AlmacenSupabase(cliente, ESPACIO_EXCEL_REAL).leer();
+    r = await new AlmacenSupabase(cliente, espacioId).leer();
   }
-  if (!r.db || r.info.tipo !== 'real' || r.info.espacioId !== ESPACIO_EXCEL_REAL)
+  if (!r.db || r.info.tipo !== 'real' || r.info.espacioId !== espacioId)
     throw new Error('No se ha podido leer el censo real completo. No se ha preparado nada.');
   return { db: r.db, info: r.info };
 }

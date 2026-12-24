@@ -8,6 +8,7 @@ import type { CambioCategoriaIT1 } from './categoriaIT1Real';
 import type { DecisionCategoriaIT1, EstadoColaCategoriaIT1 } from './colaCategoriaIT1';
 import type { DecisionFranquiciaIT1 } from '../domain/revisionFranquiciaIT1';
 import type { EstadoColaFranquiciaIT1 } from './colaFranquiciaIT1';
+import type { CapacidadCensos } from './censosReal';
 
 export type Aplicar = (fn: (db: BaseDatos) => BaseDatos, etiqueta: string, opciones?: { silencioso?: boolean; sinAvisoError?: boolean }) => boolean;
 
@@ -41,6 +42,11 @@ export interface FuenteOficina {
   reintentarColaFranquiciaIT1?: () => void;
   aplicarRevisionDigitalReal?: (cambio: CambioDigitalReal) => void;
   versionReal?: number;
+  /** Espacio de un municipio nuevo (0023): sus censos se gestionan con `store/censosReal`; Oficina aún no. */
+  gestionCensos?: boolean;
+  /** Municipios a los que accede la cuenta. `null`: el servidor no tiene la migración 0023. */
+  censos?: CapacidadCensos | null;
+  elegirEspacio?: (espacioId: string) => Promise<void>;
 }
 
 export const FuenteOficinaContext = createContext<FuenteOficina | null>(null);
