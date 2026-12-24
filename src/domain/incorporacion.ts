@@ -29,24 +29,29 @@ export function revisionDocumentalIt2(sha: string, codigo: string, filas: number
     filas.every((n, i) => n === 516 + i);
 }
 
-/** Evita altas automáticas de locales que no son físicamente identificables.
- * A igualdad de calle, número y sufijo, varias filas NO demuestran varios locales:
- * las filas se conservan y su correspondencia se resuelve en Oficina.
- * Se aplica solo a itinerarios operativos; el histórico importado es inmutable.
+/**
+ * Itinerarios operativos del espacio real (decisión del responsable, 24-12-2026):
+ * - Varios negocios pueden compartir número: cada fila de un mismo portal crea su propio local.
+ * - Solo quedan pendientes dos filas IDÉNTICAS (mismo contenido) en el mismo portal, porque eso suele
+ *   ser una fila copiada; y las filas de un portal que YA tiene un local de esta misma campaña
+ *   (otro itinerario o una parte anterior): pueden ser el mismo establecimiento visto dos veces.
+ * - `existentes` debe contener solo locales de la campaña en curso: los de otros años no se mezclan.
+ * `clave` identifica el portal (calle|número|sufijo, o calle|s/n) y `contenido` el texto de la fila.
  */
 export function portalesPendientesOperativos(
-  filas: ReadonlyArray<{ fila: number; clave?: string }>,
+  filas: ReadonlyArray<{ fila: number; clave?: string; contenido?: string }>,
   existentes: ReadonlyMap<string, readonly Id[]>,
 ): Map<number, { motivo: MotivoSinLocal; candidatos?: Id[] }> {
-  const cantidades = new Map<string, number>();
-  for (const f of filas) if (f.clave) cantidades.set(f.clave, (cantidades.get(f.clave) ?? 0) + 1);
+  const iguales = new Map<string, number>();
+  const kIgual = (f: { clave?: string; contenido?: string }) => `${f.clave}\u0000${f.contenido ?? ''}`;
+  for (const f of filas) if (f.clave) iguales.set(kIgual(f), (iguales.get(kIgual(f)) ?? 0) + 1);
   const resultado = new Map<number, { motivo: MotivoSinLocal; candidatos?: Id[] }>();
   for (const f of filas) {
     if (!f.clave) continue;
     const previos = existentes.get(f.clave);
     if (previos?.length) {
       resultado.set(f.fila, { motivo: 'local-existente-en-direccion', candidatos: [...new Set(previos)] });
-    } else if ((cantidades.get(f.clave) ?? 0) > 1) {
+    } else if ((iguales.get(kIgual(f)) ?? 0) > 1) {
       resultado.set(f.fila, { motivo: 'direccion-repetida-en-archivo' });
     }
   }
@@ -158,9 +163,8 @@ export type MotivoSinLocal =
   | 'sin-numero'
   /** Solo hay dirección completa y no se ha separado en calle y número (regla no autorizada o forma no separable). */
   | 'direccion-sin-separar'
-  /** En itinerarios operativos, varias filas en un mismo portal se conservan como
-   * observaciones pendientes: sin identificador de puerta no se crean locales por inferencia.
-   * Las trazas históricas conservan su interpretación anterior. */
+  /** En itinerarios operativos, dos filas con el MISMO contenido en el mismo portal (posible fila
+   * copiada) se conservan como pendientes. Las trazas históricas conservan su interpretación anterior. */
   | 'direccion-repetida-en-archivo'
   | 'local-existente-en-direccion'
   | 'estado-local-desconocido';
@@ -205,6 +209,12 @@ export interface PlanIncorporacion {
    * se fusiona: quedan para la conciliación supervisada.
    */
   cruces?: { fila: number; tipo: 'posible-duplicado' | 'contradiccion' | 'portal-compartido'; itinerario: string; detalle: string }[];
+  /**
+   * Espacio real: filas de un portal que otro itinerario de la campaña ya censó y que repiten lo que ya
+   * consta (lo mismo que ese itinerario o lo mismo que el censo anterior, sin actualizar). Se PROPONE
+   * excluirlas; solo se excluyen si una persona lo confirma (decisiones.exclusiones, trazadas).
+   */
+  copias?: { fila: number; itinerario: string; detalle: string; motivo: string }[];
   aplicable: boolean;
   bloqueos: Bloqueo[];
   registros: { previstos: number; excluidos: number; candidatasExcluir: { fila: number; decidida: boolean }[] };
@@ -420,6 +430,8 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
   // comparan TODAS las direcciones registradas, como hace la RPC del servidor:
   // fijarse solo en la dirección vigente deja pasar falsos locales nuevos.
   const existentes = new Map<string, Id[]>();
+  // Espacio real: solo cuentan los locales de ESTA campaña (no se mezclan años; 24-12-2026).
+  const existentesCampana = new Map<string, Id[]>();
   for (const l of Object.values(db.locales)) {
     if (l.municipioId !== destino.municipioId) continue;
     const direcciones = importacionReal ? l.direcciones : [direccionVigente(l)];
@@ -427,6 +439,7 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
       if (d.numero === null) continue;
       const k = `${d.calleId}|${d.numero}|${(d.sufijo ?? '').trim().toUpperCase()}`;
       existentes.set(k, [...(existentes.get(k) ?? []), l.id]);
+      if (d.desdeCampanaId === campanaId) existentesCampana.set(k, [...(existentesCampana.get(k) ?? []), l.id]);
     }
   }
 
@@ -447,13 +460,20 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
     const portal = loc.portal;
     const calleId = claves.length === 1 ? claves[0] : undefined;
     const kDir = calleId && portal?.tipo === 'numero' ? `${calleId}|${portal.numero}|${(portal.sufijo ?? '').toUpperCase()}` : undefined;
-    return { fi, claves, calleId, portal, kDir, calleDecidida: !!conciliada, sinSeparar: loc.origen === 'sin-separar' };
+    // Portal para detectar filas copiadas: también «s/n» (que nunca coincide con un local existente).
+    const kPortal = kDir ?? (calleId && portal?.tipo === 'sin-numero' ? `${calleId}|s/n|` : undefined);
+    return { fi, claves, calleId, portal, kDir, kPortal, calleDecidida: !!conciliada, sinSeparar: loc.origen === 'sin-separar' };
   });
+  // Contenido literal de cada fila, igual que el registro que se guardará (y que compara el servidor).
+  const contenidoFila = new Map(capa.filas.map((fo) => [fo.fila, JSON.stringify([
+    ...capa.columnas.map((c) => [c.cabecera.trim(), textoCelda(fo.celdas[c.clave] ?? { t: 'vacio' })]),
+    ...(capa.adicionales ?? []).map((a) => [a.cabecera.trim(), textoCelda(fo.adicionales?.[a.letra] ?? { t: 'vacio' })]),
+  ])]));
 
   // Los 27 «con local propuesto» de un Excel pueden compartir portal entre sí
   // o con el histórico: no se presupone que correspondan a locales distintos.
   const portalesPendientes = importacionReal
-    ? portalesPendientesOperativos(previo.map(({ fi, kDir }) => ({ fila: fi.fila, clave: kDir })), existentes)
+    ? portalesPendientesOperativos(previo.map(({ fi, kPortal }) => ({ fila: fi.fila, clave: kPortal, contenido: contenidoFila.get(fi.fila) })), existentesCampana)
     : new Map<number, { motivo: MotivoSinLocal; candidatos?: Id[] }>();
 
   const filas: PlanFila[] = previo.map(({ fi, claves, calleId, portal, kDir, calleDecidida, sinSeparar }) => {
@@ -475,11 +495,12 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
     if (!claves.length) return sinLocal('sin-vinculo', 'calle-sin-correspondencia');
     if (claves.length > 1) return sinLocal('sin-vinculo', 'calle-ambigua');
     if (!portal) return sinLocal('sin-vinculo', 'numero-desconocido');
-    if (portal.tipo === 'sin-numero') return sinLocal('ambigua', 'sin-numero');
-    if (fi.local === 'desconocido') return sinLocal('ambigua', 'estado-local-desconocido', existentes.get(kDir!));
+    // «s/n»: el local no tiene número. En el espacio real se crea igualmente su local (sin número).
+    if (portal.tipo === 'sin-numero' && !importacionReal) return sinLocal('ambigua', 'sin-numero');
+    if (fi.local === 'desconocido') return sinLocal('ambigua', 'estado-local-desconocido', kDir ? (importacionReal ? existentesCampana : existentes).get(kDir) : undefined);
     const cautela = portalesPendientes.get(fi.fila);
     if (cautela) return sinLocal('ambigua', cautela.motivo, cautela.candidatos);
-    const previos = existentes.get(kDir!);
+    const previos = importacionReal ? undefined : existentes.get(kDir!);
     if (previos?.length) return sinLocal('ambigua', 'local-existente-en-direccion', previos);
     // En el histórico C1c se mantiene la interpretación original (no se
     // reescriben 2025/IT1). En los nuevos itinerarios operativos solo hay alta
@@ -516,6 +537,8 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
     ? crucesDeOrigenSinCalle(db, campanaId, destino.itinerarioId, filasCruce)
     : [];
   const cruces = [...crucesObservados, ...crucesOrigen.filter((c) => !crucesObservados.some((o) => o.fila === c.fila && o.tipo === c.tipo))];
+  const copias = importacionReal ? copiasDeOtroItinerario(db, campanaId, destino.itinerarioId, previo.filter(({ fi }) =>
+    filas.find((f) => f.fila === fi.fila)?.motivo === 'local-existente-en-direccion')) : [];
   // Filas cuyo propio Excel indica otro itinerario (columna «itinerario»): se señala, no se corrige.
   const codigoNum = itinerario ? Number(itinerario.codigo.replace(/\D/g, '')) : NaN;
   const otroIt = operativo && Number.isFinite(codigoNum) ? resultado.filas.filter((f) => esValida(f.celdas.itinerario) && Number(f.celdas.itinerario.valor) !== codigoNum).map((f) => f.fila) : [];
@@ -536,6 +559,7 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
       .map((r) => `Regla no autorizada: ${r.id} (${r.descripcion})`),
     ...previas.filter((i) => i.c1!.sha256 === sha && i.c1!.anio === destino.anio && i.campanaId !== campanaId).map((i) => `El mismo archivo ya se incorporó en otra campaña de ${destino.anio} («${db.campanas[i.campanaId ?? '']?.nombre ?? i.campanaId}»): compruebe que no es un duplicado`),
     ...(candidatas.some((c) => !c.decidida) ? [`${candidatas.filter((c) => !c.decidida).length} posible(s) fila(s) de totales sin decidir: se incorporan como registros, sin excluir`] : []),
+    ...(copias.length ? [`${copias.length} fila(s) repiten un portal que otro itinerario ya censó en esta campaña, con los mismos datos o los del censo anterior: se propone excluirlas (requiere confirmación)`] : []),
     ...((corr.ambigua ?? 0) ? [`${corr.ambigua} fila(s) con correspondencia ambigua: registro y observación sin local, pendientes de conciliación`] : []),
     ...((corr['sin-vinculo'] ?? 0) ? [`${corr['sin-vinculo']} fila(s) sin vínculo: solo registro de origen`] : []),
     ...(negocios.length - conClasif ? [`${negocios.length - conClasif} clasificación(es) 2025 sin equivalencia aprobada: se conservan como texto histórico`] : []),
@@ -548,6 +572,7 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
       ...(itinerario ? { itinerario: { id: itinerario.id, codigo: itinerario.codigo } } : {}),
     },
     ...(operativo ? { modo: 'operativo' as const, cruces } : {}),
+    ...(copias.length ? { copias } : {}),
     aplicable: bloqueos.length === 0, bloqueos,
     registros: { previstos: capa.filas.length, excluidos: excluidas.size, candidatasExcluir: candidatas },
     nuevas: {
@@ -568,6 +593,64 @@ export function planificarIncorporacion(db: BaseDatos, resultado: ResultadoInter
     pendientes, reimportacion, filas,
   };
   return { ...plan, firma: sha256Texto(JSON.stringify(plan)) };
+}
+
+/**
+ * Espacio real (decisión del responsable, 24-12-2026). Una fila cuyo portal ya tiene locales de OTRO
+ * itinerario de la misma campaña es una copia si repite lo que ya consta: el mismo estado y nombre que
+ * ese itinerario, o el mismo que el censo anterior en ese portal (fila sin actualizar). Las fechas no
+ * se usan: pueden estar mal. Si la fila nueva trae datos distintos, NO se propone nada: puede ser la
+ * actualización y lo decide una persona.
+ */
+export function copiasDeOtroItinerario(
+  db: BaseDatos, campanaId: Id, itinerarioId: Id | undefined,
+  filas: { fi: FilaInterpretada; calleId?: Id; portal?: Portal }[],
+): { fila: number; itinerario: string; detalle: string; motivo: string }[] {
+  const portal = (calleId: Id, numero: number | null, sufijo?: string) => `${calleId}|${numero ?? ''}|${(sufijo ?? '').toUpperCase()}`;
+  const sello = (vacio: boolean, nombre?: string) => (vacio ? 'vacío' : normalizar(nombre ?? ''));
+  const anio = db.campanas[campanaId]?.anio;
+  const otros = new Map<string, { sello: string; itinerario: string }[]>();
+  const anteriores = new Map<string, Set<string>>();
+  for (const o of Object.values(db.observaciones)) {
+    if (o.datos.numero === null) continue;
+    const k = portal(o.calleId, o.datos.numero, o.datos.sufijo);
+    const s = sello(o.datos.vacio, o.datos.nombre);
+    if (o.campanaId === campanaId) {
+      if (!o.itinerarioId || o.itinerarioId === itinerarioId) continue;
+      const reg = o.registroId ? db.registros[o.registroId] : undefined;
+      if (reg?.exclusion) continue;
+      otros.set(k, [...(otros.get(k) ?? []), { sello: s, itinerario: db.itinerarios[o.itinerarioId]?.codigo ?? o.itinerarioId }]);
+    } else if (anio !== undefined && (db.campanas[o.campanaId]?.anio ?? anio) < anio) {
+      anteriores.set(k, (anteriores.get(k) ?? new Set()).add(s));
+    }
+  }
+  const res: { fila: number; itinerario: string; detalle: string; motivo: string }[] = [];
+  for (const { fi, calleId, portal: p } of filas) {
+    if (!calleId || p?.tipo !== 'numero' || (fi.local !== 'vacio' && fi.local !== 'ocupado')) continue;
+    const k = portal(calleId, p.numero, p.sufijo);
+    const delPortal = otros.get(k);
+    if (!delPortal?.length) continue;
+    const vacio = fi.local === 'vacio';
+    const nombre = esValida(fi.celdas.nombre) ? String(fi.celdas.nombre!.valor) : '';
+    if (!vacio && !normalizar(nombre)) continue;
+    const s = sello(vacio, nombre);
+    const its = [...new Set(delPortal.map((x) => x.itinerario))].sort().join(', ');
+    const etiqueta = vacio ? 'local vacío' : `«${nombre.trim()}»`;
+    const igualOtro = delPortal.find((x) => x.sello === s);
+    if (igualOtro) {
+      res.push({ fila: fi.fila, itinerario: igualOtro.itinerario, detalle: `${etiqueta}: ya consta igual en ${igualOtro.itinerario}`,
+        motivo: `Duplicado de otro itinerario de la campaña en el mismo portal: ${igualOtro.itinerario} ya tiene esta fila con los mismos datos. Se conserva la de ${igualOtro.itinerario}.` });
+    } else if (anteriores.get(k)?.has(s)) {
+      res.push({ fila: fi.fila, itinerario: its, detalle: `${etiqueta}: igual que el censo anterior; ${its} trae este portal actualizado`,
+        motivo: `Copia del censo anterior sin actualizar en un portal que ${its} ya censó con datos actualizados. Se conserva la fila de ${its}.` });
+    }
+  }
+  return res;
+}
+
+/** Decisiones de exclusión, firmadas, para las copias que una persona confirma. */
+export function exclusionesDeCopias(copias: NonNullable<PlanIncorporacion['copias']>, porId: Id, fecha: string): NonNullable<DecisionesIncorporacion['exclusiones']> {
+  return copias.map((c) => ({ fila: c.fila, motivo: `${c.motivo} Confirmado al subir el Excel.`, porId, fecha }));
 }
 
 /**

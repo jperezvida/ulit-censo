@@ -35,7 +35,7 @@ beforeEach(() => {
   ({ db: base, personaId, calles } = baseReal());
   leerCensoReal.mockImplementation(async () => ({ db: structuredClone(base), info }));
   rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
-    if (fn === 'ulit_censo_estado_excel_2026') return { data: { habilitada: true, version: VERSION, rol: 'coordinador', maxBytesCambios: 3800000, maxEntidades: 3000, maxFilas: 700 }, error: null };
+    if (fn === 'ulit_censo_estado_excel_2026') return { data: { habilitada: true, version: VERSION, rol: 'coordinador', maxBytesCambios: 3800000, maxEntidades: 3000, maxFilas: 700, reglas: 21 }, error: null };
     if (fn === 'ulit_censo_crear_copia') return { data: 'copia-1', error: null };
     if (fn === 'ulit_censo_descargar_copia') return { data: { copia: 'copia-1', sha256: 'b'.repeat(64), creadaEn: '', motivo: '', contenido: { version: VERSION, entidades: entidades(base) } }, error: null };
     if (fn === 'ulit_censo_importar_excel_2026') {

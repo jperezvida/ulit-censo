@@ -32,7 +32,7 @@ function fixture(){
     ['reg-44','Local vacío ficticio','',true],
   ] as const) db.registros[id]={id,importacionId:'imp',itinerarioId:'it1',
     fila:Number(id.slice(-2)),datos:{'Nombre del negocio':vacio?'':nombre,
-      'Local Vacío':vacio?'1':'0','Franquicia':valor,Dirección:'Calle Ficticia',Num:'2'}};
+      'Local Vacío':vacio?'1':'0','Franquicia':valor,Dirección:'Calle Ficticia',Num:'2',...(vacio?{'Long fachada':'4'}:{})}};
   return db;
 }
 function Pantalla({inicial=fixture,ruta='/'}:{inicial?:()=>BaseDatos;ruta?:string}){
@@ -196,12 +196,12 @@ describe('Franquicias · otros itinerarios',()=>{
   });
 });
 
-describe('Franquicias · aviso de Fase 1 pendiente',()=>{
-  it('avisa del itinerario elegido con enlace filtrado',()=>{
+describe('Franquicias · Revisión general (Fase 1) pendiente',()=>{
+  it('sin empezar no deja empezar y enlaza a la Revisión general del itinerario',()=>{
     const conIncidencia=()=>{ const db=fixture(); db.registros['reg-44'].datos['Nombre del negocio']='Tienda anterior'; return db; };
     render(<Pantalla inicial={conIncidencia}/>);
-    const aviso=screen.getByRole('note');
-    expect(aviso).toHaveTextContent('IT1 tiene 1 incidencia');
-    expect(within(aviso).getByRole('link')).toHaveAttribute('href','/oficina/revision-general?it=IT1');
+    const bloqueo=screen.getByRole('alert',{name:'Revisión general pendiente'});
+    expect(bloqueo).toHaveTextContent('Antes de empezar la revisión de franquicias de IT1');
+    expect(within(bloqueo).getByRole('link')).toHaveAttribute('href','/oficina/revision-general?it=IT1');
   });
 });

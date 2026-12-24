@@ -34,6 +34,23 @@ export function SelectorItinerario({ lista, actual, elegir, deshabilitado }: {
 }
 
 /**
+ * Fase 1 antes de categorizar (decisión del responsable, 24-12-2026): un itinerario cuya
+ * categorización (o revisión de franquicias) no ha empezado no se puede empezar mientras su
+ * Revisión general tenga errores corregibles. Si ya empezó, solo se avisa, para no cortar el trabajo.
+ * Los errores que la aplicación aún no sabe corregir (número de portal, negocio repetido) se avisan.
+ */
+export function BloqueoFase1({ itinerario, pendientes, que }: { itinerario: string; pendientes: { bloquean: number; avisan: number }; que: string }) {
+  const total = pendientes.bloquean + pendientes.avisan;
+  return <section className="tarjeta aviso-fase1 bloqueo-fase1" role="alert" aria-label="Revisión general pendiente">
+    <h3 style={{ marginTop: 0 }}>Antes de empezar {que} de {itinerario}, termina su Revisión general</h3>
+    <p><b>{itinerario} tiene {pendientes.bloquean} {pendientes.bloquean === 1 ? 'fila' : 'filas'} con errores</b> (vacíos sin metros, negocios con metros como si fueran vacíos, LV con nombre, estado que falta…).
+      Se corrigen en la Revisión general; cuando no quede ninguno, podrás empezar.</p>
+    {total > pendientes.bloquean && <p className="muted">Además hay {pendientes.avisan} {pendientes.avisan === 1 ? 'fila' : 'filas'} con número de portal o negocio repetido por revisar; esas no impiden empezar.</p>}
+    <Link className="btn primario" to={`/oficina/revision-general?it=${encodeURIComponent(itinerario)}`}>Abrir la Revisión general de {itinerario}</Link>
+  </section>;
+}
+
+/**
  * Aviso (no bloquea): la categorización y las franquicias parten de lo que decide la Revisión
  * general. Con incidencias de Fase 1 pendientes, una fila puede faltar (LV=1 con nombre) o
  * aparecer sin nombre. Se recomienda resolver antes la Fase 1 del itinerario.

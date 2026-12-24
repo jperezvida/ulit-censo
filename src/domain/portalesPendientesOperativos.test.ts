@@ -8,9 +8,16 @@ describe('Portales duplicados: conservar origen sin inventar locales', () => {
     expect(m.get(30)).toMatchObject({ motivo:'direccion-repetida-en-archivo' });
     expect(m.get(31)).toMatchObject({ motivo:'direccion-repetida-en-archivo' });
   });
-  it('no crea automáticamente locales en un portal del histórico, aun con una sola fila', () => {
-    const m = portalesPendientesOperativos([f(35,'c|5|')],new Map([['c|5|',['local-2025']]]));
-    expect(m.get(35)).toEqual({ motivo:'local-existente-en-direccion',candidatos:['local-2025'] });
+  it('no crea automáticamente locales en un portal que ya tiene un local de esta campaña', () => {
+    const m = portalesPendientesOperativos([f(35,'c|5|')],new Map([['c|5|',['local-2026-it1']]]));
+    expect(m.get(35)).toEqual({ motivo:'local-existente-en-direccion',candidatos:['local-2026-it1'] });
+  });
+  it('varios negocios distintos en el mismo portal: un local por fila (no quedan pendientes)', () => {
+    const m = portalesPendientesOperativos([{ fila: 50, clave: 'c|4|', contenido: 'BAR' }, { fila: 51, clave: 'c|4|', contenido: 'PELUQUERÍA' }, { fila: 52, clave: 'c|s/n|', contenido: 'VACÍO 4' }, { fila: 53, clave: 'c|s/n|', contenido: 'VACÍO 4' }], new Map());
+    expect(m.has(50)).toBe(false);
+    expect(m.has(51)).toBe(false);
+    expect(m.get(52)).toMatchObject({ motivo: 'direccion-repetida-en-archivo' });
+    expect(m.get(53)).toMatchObject({ motivo: 'direccion-repetida-en-archivo' });
   });
   it('distingue sufijos de puerta y no bloquea portales diferentes', () => {
     const m = portalesPendientesOperativos([f(36,'c|5|A'),f(37,'c|5|B'),f(38,'c|9|')],new Map());

@@ -1,7 +1,7 @@
 import type { BaseDatos } from './db';
 import { claseCampana } from './municipios';
 import { prepararIncorporacion } from './incorporacionXlsx';
-import { aplicarIncorporacion } from './incorporacion';
+import { aplicarIncorporacion, type DecisionesIncorporacion, type PlanIncorporacion } from './incorporacion';
 import { itinerariosDe } from './campanaOperativa';
 import type { Id } from './types';
 
@@ -14,6 +14,8 @@ export interface ExcelLote {
   nombre: string;
   bytes: Uint8Array;
   itinerarioId: Id;
+  /** Solo exclusiones confirmadas por una persona (p. ej., copias de otro itinerario). */
+  decisiones?: Pick<DecisionesIncorporacion, 'exclusiones'>;
 }
 export interface ArchivoPreparadoLote {
   nombre: string;
@@ -23,6 +25,10 @@ export interface ArchivoPreparadoLote {
   pendientes: number;
   cruces: number;
   detallesCruces?: { fila: number; tipo: string; itinerario: string; detalle: string }[];
+  /** Copias de otro itinerario propuestas para excluir (solo espacio real). */
+  copias?: NonNullable<PlanIncorporacion['copias']>;
+  /** Filas excluidas por decisión de una persona en este análisis. */
+  excluidas?: number;
   sha256: string;
   aplicable: boolean;
   avisos: string[];
@@ -77,7 +83,8 @@ export async function prepararLoteItinerarios(
     const destino = { municipioId: campana.municipioId, anio: campana.anio, campanaId,
       itinerarioId: archivo.itinerarioId, ...(yaIncorporado && permitirPartes ? { continuacionItinerario: true } : {}) };
     try {
-      const { resultado, plan } = await prepararIncorporacion(trabajo, archivo.bytes, archivo.nombre, destino);
+      const decisiones = archivo.decisiones?.exclusiones?.length ? { exclusiones: archivo.decisiones.exclusiones } : {};
+      const { resultado, plan } = await prepararIncorporacion(trabajo, archivo.bytes, archivo.nombre, destino, decisiones);
       const bloqueos = plan.bloqueos.map((b) => b.mensaje);
       if (shaVistos.has(plan.archivo.sha256)) bloqueos.push('El mismo Excel aparece dos veces en este lote.');
       shaVistos.add(plan.archivo.sha256);
@@ -86,13 +93,15 @@ export async function prepararLoteItinerarios(
         nombre: archivo.nombre, itinerario: itinerario.codigo, filas: plan.registros.previstos,
         vinculados: plan.correspondencias.inequivoca + plan.correspondencias.decidida,
         pendientes: plan.correspondencias.ambigua + plan.correspondencias['sin-vinculo'],
-        cruces: plan.cruces?.length ?? 0, detallesCruces: plan.cruces ?? [], sha256: plan.archivo.sha256, aplicable: aceptable,
+        cruces: plan.cruces?.length ?? 0, detallesCruces: plan.cruces ?? [],
+        ...(plan.copias?.length ? { copias: plan.copias } : {}), ...(plan.registros.excluidos ? { excluidas: plan.registros.excluidos } : {}),
+        sha256: plan.archivo.sha256, aplicable: aceptable,
         avisos: [...bloqueos, ...plan.pendientes, ...(yaIncorporado && permitirPartes ? ['Parte adicional del mismo itinerario: no se sobrescribe el archivo anterior.'] : [])],
       });
       if (!aceptable) { bloqueado = true; continue; }
       // Simulación SECUENCIAL: IT2 se calcula contra el resultado de IT1 y
       // señala solapamientos sin fusionarlos. Ningún resultado se persiste.
-      trabajo = aplicarIncorporacion(trabajo, resultado, destino, {}, plan, { porId }).db;
+      trabajo = aplicarIncorporacion(trabajo, resultado, destino, decisiones, plan, { porId }).db;
     } catch (e) {
       bloqueado = true;
       informes.push({

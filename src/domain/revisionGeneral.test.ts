@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
 import type { BaseDatos } from './db';
 import type { RegistroOrigen } from './types';
-import { auditarRevisionGeneral, CAMPOS_DEL_NEGOCIO, datoRevisionGeneral, nombreEsMarcaDeVacio, propuestaVacioLimpio, revisarRegistroGeneral } from './revisionGeneral';
+import { auditarRevisionGeneral, CAMPOS_DEL_NEGOCIO, datoRevisionGeneral, nombreEsMarcaDeVacio, propuestaVacioLimpio, revisarNumeroPortal, revisarRegistroGeneral } from './revisionGeneral';
 
 const fila = (id: string, datos: Record<string, string>, resto: Partial<RegistroOrigen> = {}): RegistroOrigen =>
   ({ id, importacionId: 'it1', itinerarioId: 'it1', fila: Number(id.replace(/\D/g, '')) || 1, datos, ...resto });
@@ -110,6 +110,37 @@ describe('Fase 1 · revisión general', () => {
     expect(datoRevisionGeneral(f, 'nombre')).toBe('');
     expect(revisarRegistroGeneral(f).incidencias).toEqual([]);
     expect(revisarRegistroGeneral(f).estado).toBe('vacio');
+  });
+
+  it('s/n es válido; número vacío, cero o texto que no es un portal son errores', () => {
+    for (const ok of ['3', '15', '2C', '5 bis', '15-17', 's/n', 'S/N', 's / n.', 'Km 156', '4.0']) {
+      expect(revisarNumeroPortal(ok), ok).toBeNull();
+    }
+    expect(revisarNumeroPortal('')?.tipo).toBe('numero-ausente');
+    expect(revisarNumeroPortal('  ')?.tipo).toBe('numero-ausente');
+    for (const mal of ['0', '00', '?', 'esquina', '-3']) expect(revisarNumeroPortal(mal)?.tipo, mal).toBe('numero-invalido');
+    // El número puede ir dentro de la dirección completa: no se denuncia.
+    expect(revisarNumeroPortal('', 'Calle Mayor 3')).toBeNull();
+    const sinNumero = fila('r10', { ...origen('0', 'Centro de salud'), Num: '' });
+    expect(revisarRegistroGeneral(sinNumero).incidencias.map((i) => i.tipo)).toEqual(['numero-ausente']);
+    const tipado = fila('r11', origen('0', 'Polideportivo'), { original: { numero: { t: 'numero', v: 0 } } });
+    expect(revisarRegistroGeneral(tipado).incidencias.map((i) => i.tipo)).toEqual(['numero-invalido']);
+  });
+
+  it('avisa del mismo negocio repetido en un portal del itinerario; negocios distintos y vacíos no', () => {
+    const db = base();
+    db.registros.a1 = fila('a1', origen('0', 'Bar Sol'));
+    db.registros.a2 = fila('a2', origen('0', 'BAR  sol'));
+    db.registros.a3 = fila('a3', origen('0', 'Peluquería Luna'));
+    db.registros.a4 = fila('a4', origen('1', '', '4'));
+    db.registros.a5 = fila('a5', origen('1', '', '4'));
+    db.registros.otra = fila('a6', { ...origen('0', 'Bar Sol'), Num: '5' });
+    const res = auditarRevisionGeneral(db, 'c26');
+    const tipos = (id: string) => res.filas.find((f) => f.id === id)!.incidencias.map((i) => i.tipo);
+    expect(tipos('a1')).toEqual(['negocio-repetido-en-portal']);
+    expect(tipos('a2')).toEqual(['negocio-repetido-en-portal']);
+    expect(res.filas.find((f) => f.id === 'a1')!.incidencias[0].detalle).toContain('fila 2');
+    for (const id of ['a3', 'a4', 'a5', 'a6']) expect(tipos(id)).toEqual([]);
   });
 
   it('audita únicamente filas confirmadas de la campaña; las coincidencias de portal no son errores', () => {

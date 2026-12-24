@@ -6,6 +6,7 @@ import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { codigoItinerarioExcel, filaPreviaExcel, prepararExcelReal, validarDestinoExcel, type PreparacionExcelReal } from '../../domain/flujoExcelReal';
 import { LIMITES_XLSX } from '../../domain/xlsx/lector';
+import { exclusionesDeCopias, type DecisionesIncorporacion } from '../../domain/incorporacion';
 import { leerBytes } from '../espacios/leerArchivo';
 import { fmt } from '../../components/ui';
 import { descargar } from '../../domain/exportacion';
@@ -37,6 +38,8 @@ export default function ExcelItinerariosReal() {
   const [tamanoPlan, setTamanoPlan] = useState<DiagnosticoTamanoExcel | null>(null);
   /** Censo leído del servidor al analizar: el plan, el respaldo y el guardado se comparan con él. */
   const [base, setBase] = useState<{ db: BaseDatos; version: number } | null>(null);
+  /** Copias de otro itinerario cuya exclusión ha confirmado la persona (se firman con su nombre). */
+  const [exclusiones, setExclusiones] = useState<NonNullable<DecisionesIncorporacion['exclusiones']>>([]);
 
   const valida = useMemo(() => campana
     ? validarDestinoExcel(db, campana.id, codigo, parte)
@@ -56,8 +59,9 @@ export default function ExcelItinerariosReal() {
   }, [analisis, busqueda]);
   const visibles = verTodas ? registros : registros.slice(0, 50);
 
-  async function analizar() {
+  async function analizar(excluir: NonNullable<DecisionesIncorporacion['exclusiones']> = []) {
     if (!permitir || !campana || !fuente || !archivo || !!valida.error || ocupado) return;
+    setExclusiones(excluir);
     setOcupado(true); setError(null); setAnalisis(null); setVerTodas(false); setBusqueda('');
     setCapacidad(null); setRespaldo(null); setRespaldoConfirmado(false); setConfirmado(false); setGuardado(null); setTamanoPlan(null); setBase(null);
     try {
@@ -68,7 +72,8 @@ export default function ExcelItinerariosReal() {
       if (!cliente) throw new Error('No hay conexión segura con Supabase.');
       // Censo fresco del servidor: lo que se ve en pantalla puede llevar revisiones aplicadas localmente.
       const fresco = await leerCensoReal(cliente);
-      const res = await prepararExcelReal(fresco.db, campana.id, fuente.personaId, archivo.name, bytes, codigo, parte);
+      const res = await prepararExcelReal(fresco.db, campana.id, fuente.personaId, archivo.name, bytes, codigo, parte,
+        excluir.length ? { exclusiones: excluir } : undefined);
       setBase({ db: fresco.db, version: fresco.info.version });
       setAnalisis(res);
       if (res.lote.aplicable && res.lote.dbResultado) {
@@ -156,7 +161,7 @@ export default function ExcelItinerariosReal() {
               const elegido = e.target.files?.[0] ?? null;
               setArchivo(elegido);
               setCodigo(elegido ? (codigoItinerarioExcel(elegido.name) ?? '') : '');
-              setParte(false); setAnalisis(null); setError(null); setBusqueda(''); setVerTodas(false);
+              setParte(false); setAnalisis(null); setError(null); setBusqueda(''); setVerTodas(false); setExclusiones([]);
               setCapacidad(null);setRespaldo(null);setRespaldoConfirmado(false);setConfirmado(false);setGuardado(null);setTamanoPlan(null);
               e.target.value = '';
             }} />
@@ -180,7 +185,7 @@ export default function ExcelItinerariosReal() {
           </label>
           {valida.error && <div className="t-info aviso" role="alert"><AlertTriangle size={15} />{valida.error}</div>}
           <div>
-            <button className="btn primario" disabled={!!valida.error || ocupado} onClick={() => void analizar()}>
+            <button className="btn primario" disabled={!!valida.error || ocupado} onClick={() => void analizar(exclusiones)}>
               {ocupado ? 'Leyendo y comparando…' : `Analizar Excel de ${valida.codigo || 'itinerario'}`}
             </button>
           </div>
@@ -236,6 +241,22 @@ export default function ExcelItinerariosReal() {
           <ul style={{ paddingLeft: 22, marginTop: 8 }}>{informe.avisos.slice(0, 15).map((aviso, i) => <li key={i}>{aviso}</li>)}</ul>
           {informe.avisos.length > 15 && <p className="muted">Hay {informe.avisos.length - 15} avisos adicionales. Es necesario revisarlos antes de incorporar.</p>}
         </div>}
+        {(informe.copias?.length ?? 0) > 0 && <section className="t-info aviso" aria-label="Copias de otro itinerario">
+          <div style={{ width: '100%', minWidth: 0 }}>
+            <strong>{fmt(informe.copias!.length)} fila(s) repiten un portal que otro itinerario ya censó</strong>
+            <p style={{ margin: '6px 0' }}>Traen lo mismo que ese itinerario o lo mismo que el censo anterior (sin actualizar). Se propone excluirlas: la fila se conserva en el registro de origen, con su motivo y tu firma, pero no crea local ni cuenta en el censo.</p>
+            <ul style={{ paddingLeft: 22, margin: '6px 0' }}>{informe.copias!.map((c) => <li key={c.fila}>Fila {c.fila} · {c.detalle}</li>)}</ul>
+            <button className="btn s" disabled={ocupado || !fuente}
+              onClick={() => void analizar([...exclusiones, ...exclusionesDeCopias(informe.copias!, fuente!.personaId, new Date().toISOString().slice(0, 10))])}>
+              {ocupado ? 'Analizando…' : `Excluir estas ${fmt(informe.copias!.length)} copias y volver a analizar`}
+            </button>
+          </div>
+        </section>}
+        {exclusiones.length > 0 && <div className="t-info ok" role="status" aria-label="Copias excluidas">
+          <CheckCircle2 size={16} />
+          <span>{fmt(exclusiones.length)} fila(s) excluidas por ser copia (filas {exclusiones.map((e) => e.fila).join(', ')}), confirmado por ti. Todavía no se ha guardado nada.{' '}
+            <button className="btn s" disabled={ocupado} onClick={() => void analizar([])}>Deshacer exclusiones</button></span>
+        </div>}
         {(informe.detallesCruces?.length ?? 0) > 0 && <details className="t-info aviso">
           <summary><strong>Ver {fmt(informe.detallesCruces!.length)} cruces documentales con otros itinerarios</strong></summary>
           <p className="muted">Coincidencias por calle y portal en los archivos originales. No prueban que sea el mismo local ni autorizan cambios de estado. Pendientes de Oficina.</p>
@@ -265,7 +286,7 @@ export default function ExcelItinerariosReal() {
         </>}
         {!capacidad?.habilitada ? <div className="t-info aviso" role="status">
           <ShieldCheck size={17} />
-          <span><b>Guardado todavía no disponible en este servidor.</b> La migración 0009 no está activada, el usuario carece de permisos o la base cambió. Puede revisar el Excel, pero no se creará ningún registro hasta completar las pruebas y autorizar la activación.</span>
+          <span><b>Guardado todavía no disponible en este servidor.</b> Falta activar la migración 0021 (un local por fila, s/n y exclusión de copias), el usuario carece de permisos o la base cambió. Puede revisar el Excel, pero no se creará ningún registro hasta completar las pruebas y autorizar la activación.</span>
         </div> : <section className="tarjeta inc-bloque" aria-label="Confirmar incorporación real" style={{padding:16}}>
           <h3 style={{marginTop:0}}>Incorporar {analisis.codigo} a la única aplicación</h3>
           <p>Esta operación añadirá {fmt(analisis.lote.totalFilas)} filas de origen, con {fmt(analisis.lote.totalPendientes)} pendientes de conciliación. Las entidades existentes y el histórico de 2025 no se alterarán.</p>
