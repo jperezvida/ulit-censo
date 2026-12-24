@@ -2,11 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { reconstruir, type InfoEspacioRemoto } from './almacenSupabase';
 import type { BaseDatos } from '../domain/db';
 
-/** Lectura autenticada, consistente y limitada a la campaña real de Medina. */
-const ESPACIO_REAL = 'real-medina-del-campo-2026';
-const POR_PAGINA = 250;
-const MAX_PAGINAS = 100;
-const MAX_ENTIDADES = 25000;
+/** Lectura autenticada y consistente de un espacio real. */
+export const ESPACIO_MEDINA = 'real-medina-del-campo-2026';
+/** Municipios creados con la migración 0023: un espacio por municipio, con bloques mayores. */
+export const esEspacioMunicipio = (id: string) => /^real-municipio-\d{5}$/.test(id);
+const LIMITES = {
+  medina: { porPagina: 250, paginas: 100, entidades: 25000 },
+  municipio: { porPagina: 1000, paginas: 200, entidades: 200000 },
+};
 
 export class LecturaPaginadaNoDisponible extends Error {
   constructor() {
@@ -32,7 +35,7 @@ interface Acceso {
 
 /**
  * Evita pedir un único JSON gigante que puede acabar en 500/520. Cada página
- * contiene como máximo 250 entidades y comprueba la versión de Supabase.
+ * contiene un número limitado de entidades y comprueba la versión de Supabase.
  * En caso de fallo no entrega un censo parcial ni intenta escribir.
  */
 export async function leerEspacioPaginado(
@@ -41,7 +44,8 @@ export async function leerEspacioPaginado(
   signal?: AbortSignal,
   onProgreso?: (entidades: number) => void,
 ): Promise<{ db: BaseDatos; info: InfoEspacioRemoto }> {
-  if (espacioId !== ESPACIO_REAL) throw new LecturaPaginadaInconsistente('Espacio fuera del alcance de la revisión.');
+  if (espacioId !== ESPACIO_MEDINA && !esEspacioMunicipio(espacioId)) throw new LecturaPaginadaInconsistente('Espacio fuera del alcance de la revisión.');
+  const { porPagina: POR_PAGINA, paginas: MAX_PAGINAS, entidades: MAX_ENTIDADES } = espacioId === ESPACIO_MEDINA ? LIMITES.medina : LIMITES.municipio;
   const accesoRpc = cliente.rpc('ulit_censo_mis_espacios', {}, { get: true });
   const { data: accesos, error: errorAcceso } =
     await (signal ? accesoRpc.abortSignal(signal) : accesoRpc);

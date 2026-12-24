@@ -535,10 +535,16 @@ export function generarPrecenso(db: BaseDatos, campanaId: Id, itinerarioId: Id, 
   const viasDesconocidas = new Map<string, { nombre: string; veces: number }>();
 
   // 1 · Censo anterior: cada local de la campaña de referencia en las calles (y aceras) del itinerario.
+  // Si el itinerario continúa uno del censo anterior, solo los locales que censó aquel: una calle repartida
+  // entre dos itinerarios no aparece dos veces.
   let usadosCenso = 0;
   if (ref) {
+    const propios = it.itinerarioReferenciaId
+      ? new Set(Object.values(db.observaciones).filter((x) => x.itinerarioId === it.itinerarioReferenciaId && x.campanaId === ref.id && x.localId).map((x) => x.localId!))
+      : null;
     for (const c of ambito.calles) {
       for (const l of localesPrevios(db, ref.id, c.calleId)) {
+        if (propios && !propios.has(l.id)) continue;
         const dir = direccionVigente(l);
         const numero = dir.numero ?? null;
         if (numero !== null && c.acera !== 'ambas' && ladoDe(numero) !== c.acera) continue;

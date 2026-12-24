@@ -2,6 +2,7 @@ import type { BaseDatos } from './db';
 import { crearItinerario, itinerariosDe } from './campanaOperativa';
 import { prepararLoteItinerarios, type ExcelLote, type LotePreparado } from './loteItinerarios';
 import { esArchivoSintetico } from '../data/xlsxSinteticoC1e';
+import { censoTerminado } from './municipios';
 import type { Id, RegistroOrigen } from './types';
 
 /** Un itinerario operativo NO requiere otro espacio de trabajo ni campaña. */
@@ -19,8 +20,11 @@ export function validarDestinoExcel(db: BaseDatos, campanaId: Id, codigo: string
   const valor = codigo.trim().toUpperCase();
   if (!/^IT[1-9]\d{0,2}$/.test(valor)) return { itinerarioId: null, codigo: valor, yaIncorporado: false, error: 'Indique el itinerario como IT2, IT3, IT4…' };
   const campana = db.campanas[campanaId];
-  if (!campana || campana.tipo === 'historico-importado' || campana.anio !== 2026)
+  // En los municipios nuevos vale el año de su censo abierto; en Medina, solo 2026.
+  const anioValido = campana?.anio === 2026 || /^real-municipio-/.test(db.meta?.espacioId ?? '');
+  if (!campana || campana.tipo === 'historico-importado' || !anioValido)
     return { itinerarioId: null, codigo: valor, yaIncorporado: false, error: 'Seleccione primero la campaña operativa de 2026.' };
+  if (censoTerminado(campana)) return { itinerarioId: null, codigo: valor, yaIncorporado: false, error: `«${campana.nombre}» está terminado: ya no admite Excel.` };
   const it = itinerariosDe(db, campanaId).find((i) => i.codigo.toUpperCase() === valor);
   const yaIncorporado = Object.values(db.importaciones).some((imp) =>
     imp.campanaId === campanaId && imp.estado === 'confirmada' && (it

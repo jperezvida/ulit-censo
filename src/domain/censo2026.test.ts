@@ -110,10 +110,12 @@ describe('Censo 2026 construido por itinerarios sobre el censo 2025 (SINTÉTICO)
     expect(historico(completo, e.historica)).toBe(historico(e.db, e.historica));
   }, 60000);
 
-  it('la referencia de una campaña operativa debe ser un censo histórico anterior del mismo municipio', async () => {
+  it('la referencia de una campaña operativa debe ser un censo terminado, anterior y del mismo municipio', async () => {
     const e = await escenario();
     const o = { ...e.o };
-    expect(() => crearCampana(e.db, { municipioId: e.munId, anio: 2026, nombre: 'Otra 2026', clase: 'operativa', campanaReferenciaId: e.campanaId }, o)).toThrow(/histórica anterior/);
+    expect(() => crearCampana(e.db, { municipioId: e.munId, anio: 2026, nombre: 'Otra 2026', clase: 'operativa', campanaReferenciaId: e.campanaId }, o)).toThrow(/censo terminado, anterior/);
+    // Un año anterior tampoco vale mientras siga en curso.
+    expect(() => crearCampana(e.db, { municipioId: e.munId, anio: 2027, nombre: 'Censo 2027', clase: 'operativa', campanaReferenciaId: e.campanaId }, o)).toThrow(/censo terminado, anterior/);
     expect(() => crearCampana(e.db, { municipioId: e.munId, anio: 2024, nombre: 'Hist 2024', clase: 'historica', campanaReferenciaId: e.historica }, o)).toThrow(/Solo una campaña operativa/);
   });
 });

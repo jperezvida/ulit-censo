@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { useFuenteOficina } from '../../store/fuenteOficina';
 import PanelItinerarios from './PanelItinerarios';
 import EspacioOficina from './EspacioOficina';
 import PendientesSinLocal from './PendientesSinLocal';
@@ -24,6 +25,8 @@ function Entrada() {
 
 /** Oficina: primero los itinerarios; la vista general municipal queda como opción secundaria. */
 export default function OficinaPage() {
+  // Las revisiones de Oficina se guardan con operaciones propias de Medina 2026.
+  if (useFuenteOficina()?.gestionCensos) return <div className="pagina"><h1>Oficina</h1><p>La Oficina todavía no está disponible para este municipio. <Link to="/campanas">Volver a Campañas</Link></p></div>;
   return (
     <Routes>
       <Route index element={<Entrada />} />

@@ -6,10 +6,12 @@ import { useStore } from '../../store/store';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import type { BaseDatos } from '../../domain/db';
 import { coberturaCalle, esCompletada, itinerariosDe } from '../../domain/consultas';
+import { censoTerminado } from '../../domain/municipios';
 import { asignacionDelAmbito, progresoItinerario } from '../../domain/planificacion';
 import type { Campana, FaseEstado, TipoCampana } from '../../domain/types';
 import { Avatares, Fase, Modal, Pct, Sim, fmt } from '../../components/ui';
 import { formatoDistancia } from '../../domain/geo';
+import { AnadirMunicipio, PasosCenso } from './PasosCenso';
 import '../../styles/campanas.css';
 
 const TIPO_TXT: Record<TipoCampana, string> = {
@@ -53,6 +55,7 @@ export default function CampanasPage() {
         {!soloLectura && <button className="btn primario" onClick={() => setNueva(true)}>
           <Plus size={16} /> Nueva campaña
         </button>}
+        {soloLectura && <AnadirMunicipio />}
       </div>
 
       <div className="municipios">
@@ -96,7 +99,15 @@ export default function CampanasPage() {
             </button>
           );
         })}
+        {fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && e.version > 0).map((e) => (
+          <button key={e.id} className="municipio tarjeta" onClick={() => void fuente.elegirEspacio?.(e.id).catch((x) => window.alert(x instanceof Error ? x.message : String(x)))}>
+            <div className="fila"><MapPinned size={18} /><b>{e.nombre}</b><span className="esp" /><ArrowRight size={16} /></div>
+            <div className="muted" style={{ marginTop: 6, textAlign: 'left' }}>Abrir este municipio</div>
+          </button>
+        ))}
       </div>
+
+      <PasosCenso key={campana?.id} />
 
       <div className="rotulo" style={{ margin: '28px 0 12px' }}>
         Campañas de {municipio.nombre}
@@ -133,6 +144,8 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
     .map((v) => [v.origen.id, v.localId]));
   const sinLocal = registros.filter((r) => !vinculados.get(r.id)).length;
   const itinerariosSinCalles = m.its.filter((it) => it.tramos.length === 0);
+  const gestion = useFuenteOficina()?.gestionCensos === true;
+  const terminado = gestion && censoTerminado(c);
   const fases: { k: keyof Campana['estados']; t: string; v: number; detalle: string }[] = [
     {
       k: 'planificacion', t: 'Planificación',
@@ -187,8 +200,8 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
                 <span className="esp" />
                 <Fase e={c.estados[f.k] as FaseEstado} />
               </div>
-              <Pct v={f.v} color={f.v >= 1 ? 'var(--e-ok)' : 'var(--azul)'} />
-              <div className="fase-d">{f.detalle}</div>
+              <Pct v={terminado ? 1 : f.v} color={terminado || f.v >= 1 ? 'var(--e-ok)' : 'var(--azul)'} />
+              <div className="fase-d">{terminado ? 'Censo terminado' : f.detalle}</div>
             </div>
           ))}
         </div>
@@ -214,9 +227,9 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
               <Route size={14} /> Ver territorio
             </button>
           )}
-          <button className="btn s" onClick={() => onAbrir('/oficina')}>
+          {!gestion && <button className="btn s" onClick={() => onAbrir('/oficina')}>
             {soloLectura ? 'Consultar oficina' : 'Bandeja de oficina'} <ArrowRight size={14} />
-          </button>
+          </button>}
           {(soloLectura || c.tipo === 'historico-importado') && (
             <button className="btn s" onClick={() => onAbrir('/datos')}>
               <FileSpreadsheet size={14} /> {c.tipo === 'historico-importado' ? 'Ver importación' : 'Ver importaciones'}

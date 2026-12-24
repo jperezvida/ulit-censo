@@ -139,6 +139,9 @@ export const CLASE_CAMPANA_TXT: Record<ClaseCampana, { nombre: string; ayuda: st
   historica: { nombre: 'Histórica', ayuda: 'Un censo ya realizado que se incorpora desde un Excel.' },
   operativa: { nombre: 'Operativa', ayuda: 'Un censo nuevo que se planifica y se trabaja en campo.' },
 };
+/** Censo que ya no admite trabajo: un histórico importado o una campaña con todas sus fases terminadas. */
+export const censoTerminado = (c: Campana): boolean => claseCampana(c) === 'historica'
+  || (['campo', 'revision', 'validacion'] as const).every((f) => c.estados?.[f] === 'terminado');
 export type TipoOperativa = Exclude<TipoCampana, 'historico-importado'>;
 export const TIPO_OPERATIVA_TXT: Record<TipoOperativa, string> = { nuevo: 'Censo nuevo', actualizacion: 'Actualización', mixto: 'Actualización y ampliación' };
 
@@ -150,7 +153,7 @@ export interface DatosCampana {
   tipoOperativa?: TipoOperativa;
   inicio?: string;
   fin?: string;
-  /** Operativa: censo anterior (campaña histórica del mismo municipio y de un año anterior) que sirve de referencia. */
+  /** Operativa: censo anterior (terminado, del mismo municipio y de un año anterior) que sirve de referencia. */
   campanaReferenciaId?: Id;
 }
 
@@ -171,7 +174,7 @@ export function validarCampana(db: BaseDatos, d: DatosCampana, anioActual = new 
   if (d.campanaReferenciaId) {
     const r = db.campanas[d.campanaReferenciaId];
     if (d.clase !== 'operativa') e.push('Solo una campaña operativa toma un censo anterior de referencia.');
-    else if (!r || r.municipioId !== d.municipioId || claseCampana(r) !== 'historica' || r.anio >= d.anio) e.push('El censo de referencia debe ser una campaña histórica anterior del mismo municipio.');
+    else if (!r || r.municipioId !== d.municipioId || !censoTerminado(r) || r.anio >= d.anio) e.push('El censo de referencia debe ser un censo terminado, anterior y del mismo municipio.');
   }
   return e;
 }

@@ -244,6 +244,8 @@ export interface Itinerario {
   tramos: TramoPlan[];
   asignadosIds: Id[];
   notas?: string;
+  /** Itinerario del censo anterior del que procede: su lista de salida son los locales que censó aquel. */
+  itinerarioReferenciaId?: Id;
   /** Marca explícita para escenarios inventados del prototipo. */
   escenarioDemo?: string;
   creado: string;

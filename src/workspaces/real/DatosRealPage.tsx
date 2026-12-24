@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, LockKeyhole } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
@@ -97,6 +98,9 @@ export default function DatosRealPage() {
     informe.sha256 === '7a6d4230a68370cc0bb0245ce68e8c56648be4d89e76531cc0edbd9ab341da61' &&
     analisis.totalFilas === 105 && analisis.totalPendientes === 91 &&
     informe.vinculados === 14 && fuente?.versionReal === 3;
+
+  // Esta pantalla escribe con las operaciones propias de Medina.
+  if (fuente?.gestionCensos) return <p className="t-info">Los Excel de este municipio se suben desde <Link to="/campanas">Campañas</Link>.</p>;
 
   return <div className="dat-importacion-real" aria-label="Importación de itinerarios en el espacio real">
     {!real ? <div className="t-info error" role="alert">Abra esta página desde el espacio real de ULIT Censo.</div> :
