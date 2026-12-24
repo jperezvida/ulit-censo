@@ -193,7 +193,7 @@ export default function ExcelItinerariosReal() {
         {error && <div className="t-info error" role="alert"><AlertTriangle size={15} />{error}</div>}
       </div>
       {guardado && <div className="t-info ok" role="status"><CheckCircle2 size={16} />
-        <span><b>{guardado.itinerario} guardado y confirmado por el servidor.</b> {fmt(guardado.filas)} filas nuevas, versión {guardado.version}. La escritura general vuelve a estar bloqueada. <Link to="/oficina/sin-local">Abrir los registros pendientes en Oficina</Link> · <Link to="/oficina">Ir a Oficina</Link>.</span>
+        <span><b>{guardado.itinerario} guardado y confirmado por el servidor.</b> {fmt(guardado.filas)} filas nuevas, versión {guardado.version}. La escritura general vuelve a estar bloqueada. <Link to={`/oficina/revision-general?it=${encodeURIComponent(guardado.itinerario)}`}>Abrir su Revisión general</Link> · <Link to="/oficina">Ir a Oficina</Link>.</span>
       </div>}
       {(avisoRecarga || guardado?.verificacionPendiente) && <div className="t-info aviso" role="status">
         <AlertTriangle size={16}/><span>{avisoRecarga || 'El servidor confirmó la importación, pero la comprobación adicional de versión no ha respondido. Actualice la página para consultar el estado. No repita la importación.'}</span>

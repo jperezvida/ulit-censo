@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, XCircle, ArrowLeft, AlertTriangle } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
@@ -125,7 +125,8 @@ function FranquiciaItinerario({ itinerario, selector }: { itinerario: string; se
     setSaltados((s) => [...s.filter((id) => id !== actual.fila.id), actual.fila.id]);
     setViendo(null);
   };
-  useEffect(() => {
+  // De diseño, no diferido: el teclado se actualiza a la vez que la pantalla y no usa un estado anterior.
+  useLayoutEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.repeat ||
           (ev.target instanceof HTMLElement && ev.target.closest('button,input,textarea,select,a,summary,[contenteditable=true]')) ||

@@ -58,6 +58,21 @@ export function reconstruir(entidades: Record<string, Record<string, unknown>>):
   return db as unknown as BaseDatos;
 }
 
+/** Aplica en memoria los cambios que el servidor ya ha confirmado, sin volver a leer todo el espacio. */
+export function aplicarCambios(db: BaseDatos, cambios: readonly Cambio[]): BaseDatos {
+  const out = { ...db } as unknown as Record<string, unknown>;
+  for (const { c, id, v } of cambios) {
+    if (c === '_raiz') {
+      for (const k of ESCALARES) if (k in (v as object)) out[k] = (v as Record<string, unknown>)[k];
+    } else {
+      const col = { ...(out[c] as Record<string, unknown> | undefined) };
+      if (v === null) delete col[id]; else col[id] = v;
+      out[c] = col;
+    }
+  }
+  return out as unknown as BaseDatos;
+}
+
 /**
  * JSON con las claves ordenadas: PostgreSQL (jsonb) no conserva el orden de las claves, así que la
  * comparación entre lo guardado y lo leído se hace sobre esta forma canónica.

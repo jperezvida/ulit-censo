@@ -8,7 +8,7 @@
 }
 .ofi-inicio-cab {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 16px;
@@ -23,7 +23,8 @@
 }
 .ofi-tarjetas {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  align-items: start;
   gap: 14px;
 }
 .ofi-tarjeta {
@@ -49,9 +50,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.ofi-tarjeta header b {
-  font-size: 15px;
-}
 .ofi-tarjeta-nombre {
   font-weight: 600;
   color: var(--tinta-2);
@@ -69,57 +67,80 @@
   font-size: 11px;
   white-space: normal;
 }
-.ofi-prog {
+/* Pasos del itinerario: un color por fase, siempre acompañado de icono y texto. */
+.fase-campo { --fase: #12a873; --fase-tinta: #0b6b48; --fase-suave: #e5f6ef; }
+.fase-revision { --fase: #e8890c; --fase-tinta: #8a4d00; --fase-suave: #fff1dc; }
+.fase-categorizacion { --fase: #0065fe; --fase-tinta: #0050cb; --fase-suave: #e6f0ff; }
+.fase-digital { --fase: #7c3aed; --fase-tinta: #5f22c4; --fase-suave: #f0e9fe; }
+.fase-franquicias { --fase: #d6336c; --fase-tinta: #a61e4d; --fase-suave: #fde8ef; }
+.itp-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
-  grid-template-columns: 1fr auto;
-  row-gap: 4px;
+  gap: 4px;
+}
+.itp {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 5px;
   align-items: center;
-  text-align: left;
-  background: none;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 8px;
   border: 0;
-  padding: 5px 6px;
-  margin: 0 -6px;
-  border-radius: var(--radio-s);
+  border-radius: 8px;
+  background: none;
   font: inherit;
   color: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.ofi-prog:disabled {
-  cursor: default;
+.itp:disabled { cursor: default; }
+.itp:not(:disabled):hover,
+.itp.siguiente { background: var(--fase-suave); }
+.itp:focus-visible { outline: 2px solid var(--fase); outline-offset: 1px; }
+.itp-icono {
+  grid-row: 1 / -1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--fase-suave);
+  color: var(--fase-tinta);
 }
-.ofi-prog:not(:disabled):hover {
-  background: var(--superficie-2);
-}
-.ofi-prog-t {
-  display: flex;
+.itp.siguiente .itp-icono { background: var(--fase-tinta); color: #fff; }
+.itp-titulo { font-size: 13.5px; font-weight: 600; }
+.itp-estado {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: 12.5px;
-  font-weight: 600;
+  color: var(--fase-tinta);
+  font-variant-numeric: tabular-nums;
 }
-.ofi-prog-barra {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  height: 6px;
+.itp-barra {
+  grid-column: 2 / -1;
+  height: 5px;
   border-radius: 3px;
-  background: #e9edf3;
+  background: #e4e9f1;
   overflow: hidden;
 }
-.ofi-prog-barra i {
-  display: block;
-  height: 100%;
-  background: var(--e-ok);
-}
-.ofi-prog-n {
-  font-size: 11.5px;
-  color: var(--tinta-2);
-  grid-row: 1;
-  grid-column: 2;
-}
-.ofi-pend {
-  color: var(--e-aviso);
-  font-weight: 600;
-}
+.itp-barra i { display: block; height: 100%; border-radius: 3px; background: var(--fase); }
+.itp-completo { display: inline-flex; align-items: center; gap: 6px; color: #0b6b48; font-weight: 600; }
+.itp-mas { border-top: 1px solid var(--linea); padding-top: 8px; font-size: 12.5px; }
+.itp-mas summary { cursor: pointer; color: var(--tinta-2); font-weight: 600; }
+.itp-mas h3 { margin: 10px 0 2px; font-size: 12px; color: var(--tinta-3); font-weight: 600; }
+.itp-mas .ofi-calles { margin-top: 8px; }
+.itp-mas .ofi-fila-dato { width: calc(100% + 12px); min-height: 32px; }
+.ofi-buscar-todos { margin-top: 14px; white-space: normal; height: auto; min-height: 36px; text-align: left; }
+.ofi-inicio-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.ofi-tarjeta h2 { margin: 0; font-size: 18px; }
+.ofi-tarjeta-total { font-size: 12.5px; }
+.ofi-tarjeta footer .btn.primario { flex: 1 1 auto; justify-content: center; }
 .ofi-fila-dato {
   display: flex;
   align-items: center;
@@ -142,13 +163,6 @@ button.ofi-fila-dato:not(:disabled) {
 button.ofi-fila-dato:not(:disabled):hover {
   background: var(--superficie-2);
 }
-.ofi-incid span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-
 /* Espacio de trabajo */
 .ofi-espacio {
   position: absolute;

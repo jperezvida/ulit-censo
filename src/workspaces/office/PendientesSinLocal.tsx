@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, Search } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
+import { filasSinLocal } from '../../domain/revisionGeneral';
 import type { RegistroOrigen } from '../../domain/types';
 import { Modal } from '../../components/ui';
 import '../../styles/pendientes-sin-local.css';
@@ -47,14 +48,7 @@ export default function PendientesSinLocal() {
 
   const filas = useMemo(() => {
     if (!campana) return [];
-    const importaciones = new Set(Object.values(db.importaciones)
-      .filter((i) => i.campanaId === campana.id && i.estado === 'confirmada')
-      .map((i) => i.id));
-    const asociados = new Set(Object.values(db.vinculos)
-      .filter((v) => v.origen.tipo === 'registro' && v.localId)
-      .map((v) => v.origen.id));
-    return Object.values(db.registros)
-      .filter((r) => importaciones.has(r.importacionId) && !asociados.has(r.id) && !r.exclusion)
+    return filasSinLocal(db, campana.id)
       .sort((a, b) => (a.itinerarioId ?? '').localeCompare(b.itinerarioId ?? '') || a.fila - b.fila);
   }, [db, campana]);
 
@@ -80,7 +74,7 @@ export default function PendientesSinLocal() {
     <div className="pagina psl">
       <div className="pagina-cab">
         <div>
-          <Link className="btn s fantasma" to="/oficina"><ChevronLeft size={14} /> Volver a Oficina</Link>
+          <Link className="btn s fantasma" to="/oficina/revision-general"><ChevronLeft size={14} /> Volver a la Revisión general</Link>
           <div className="rotulo" style={{ marginTop: 14 }}>Oficina · {campana.nombre}</div>
           <h1>Registros sin local asociado</h1>
           <p>Filas auténticas del Excel pendientes de vincular con un local físico.</p>

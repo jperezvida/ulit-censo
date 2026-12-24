@@ -35,7 +35,7 @@ un itinerario. Las reglas que antes se aplicaban a mano con operaciones SQL pasa
   aplicación aún no tiene en el servidor una corrección de número ni una exclusión de filas ya
   subidas. Cuando exista (requiere otra migración autorizada), pasarán a bloquear.
 
-## Migración 0021 (pendiente de autorización)
+## Migración 0021 (aplicada el 24-12-2026)
 
 `docs/persistencia/sql/20261224_0021_subida_itinerarios_automatica.sql` sustituye el cuerpo de
 `public.ulit_censo_importar_excel_2026` (misma firma, permisos y límite de 45 s) y amplía
@@ -68,8 +68,7 @@ Prueba en un PostgreSQL 16 local (no en Supabase), con el esquema de las migraci
 
 ## Pendiente
 
-- Aplicar la 0021 en Supabase (autorización independiente) y desplegar a la vez la aplicación.
-- Filas ya subidas: los 12 «s/n» siguen sin local; se pueden crear con una operación trazada como
-  las anteriores, si se autoriza.
-- Corrección de número de portal y exclusión de filas ya subidas desde la Revisión general (nueva
-  migración), para que esos errores también bloqueen.
+- Hecho el 24-12-2026: migración 0021 aplicada y aplicación desplegada; creados los 12 locales «s/n» ya subidos.
+- Corrección del número de portal desde la Revisión general: migración 0022, aplicada el 24-12-2026.
+  Véase `REVISION-GENERAL-MEDINA-2026.md`.
+- Exclusión de filas repetidas ya subidas desde la aplicación: sin hacer; hoy solo se avisan.

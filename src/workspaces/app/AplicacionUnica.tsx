@@ -3,7 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import PantallaAcceso from './PantallaAcceso';
 import { clienteServidor } from '../../store/clienteSupabase';
-import { AlmacenSupabase } from '../../store/almacenSupabase';
+import { AlmacenSupabase, aplicarCambios } from '../../store/almacenSupabase';
 import { conTiempoMaximo } from '../../store/conTiempoMaximo';
 import { leerEspacioPaginado, LecturaPaginadaNoDisponible } from '../../store/lecturaPaginada';
 import type { CambioDigitalReal } from '../../store/revisionDigitalReal';
@@ -139,6 +139,8 @@ export default function AplicacionUnica() {
     setLectura((anterior) => {
       if (!anterior || anterior.version + 1 !== cambio.version
         || !anterior.db.registros[cambio.registroId]) return anterior;
+      // Número de portal: la misma operación crea el local y actualiza su vínculo y observación.
+      if (cambio.entidades) return { ...anterior, version: cambio.version, db: aplicarCambios(anterior.db, cambio.entidades) };
       const correcciones = { ...(anterior.db.correccionesRegistros ?? {}) };
       if (cambio.correccion === null) {
         // Deshacer una primera limpieza: no guardar objetos null en la base local.

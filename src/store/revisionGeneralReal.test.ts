@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clienteServidor } from './clienteSupabase';
-import { capacidadRevisionGeneral, deshacerLimpiezaVacio, guardarCorreccionRevisionGeneral } from './revisionGeneralReal';
+import { capacidadNumeroPortal, capacidadRevisionGeneral, deshacerLimpiezaVacio, guardarCorreccionRevisionGeneral, guardarNumeroPortal } from './revisionGeneralReal';
 import { propuestaVacioLimpio, CAMPOS_DEL_NEGOCIO } from '../domain/revisionGeneral';
 import type { CorreccionRegistro } from '../domain/types';
 
@@ -87,5 +87,30 @@ describe('RPC restringida de revisión y respuesta para actualización instantá
       correccion:correccion({vacio:'1'})},error:null});
     await expect(guardarCorreccionRevisionGeneral(REG,9,{vacio:'0',fachada:''}))
       .rejects.toThrow('no confirmó');
+  });
+});
+
+describe('RPC del número de portal (0022)', () => {
+  beforeEach(()=>{vi.clearAllMocks();vi.mocked(clienteServidor).mockReturnValue({rpc} as never);});
+  const respuesta=(numero: string)=>({version:10,registroId:REG,accion:'numero',correccion:correccion({numero}),entidades:[
+    {c:'correccionesRegistros',id:REG,v:correccion({numero})},{c:'locales',id:'loc-g5-'+REG,v:{}},{c:'observaciones',id:'o',v:{}}]});
+  it('sin la migración no se habilita y lo explica', async () => {
+    rpc.mockResolvedValueOnce({data:null,error:{code:'PGRST202',message:'x'}});
+    expect(await capacidadNumeroPortal()).toEqual({habilitada:false,motivo:expect.stringContaining('aún no está activado')});
+  });
+  it('envía el número normalizado y devuelve las entidades guardadas', async () => {
+    rpc.mockResolvedValueOnce({data:respuesta('12B'),error:null});
+    const r=await guardarNumeroPortal(REG,9,'12 b');
+    expect(rpc).toHaveBeenCalledWith('ulit_censo_numero_portal_2026',expect.objectContaining({p_accion:'guardar',p_numero:'12B',p_version_esperada:9,p_registro_id:REG}));
+    expect(r.version).toBe(10);
+    expect(r.entidades).toHaveLength(3);
+  });
+  it('no llama al servidor con un número imposible ni da por buena una respuesta incompleta', async () => {
+    await expect(guardarNumeroPortal(REG,9,'0')).rejects.toThrow('Indica un número');
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({data:{...respuesta('12'),entidades:[]},error:null});
+    await expect(guardarNumeroPortal(REG,9,'12')).rejects.toThrow('no confirmó el número');
+    rpc.mockResolvedValueOnce({data:null,error:{code:'PT409',message:'x'}});
+    await expect(guardarNumeroPortal(REG,9,'12')).rejects.toThrow('Recarga');
   });
 });

@@ -516,7 +516,7 @@ export interface CorreccionRegistro {
   fecha: string;
   motivo: string;
   /** Última operación funcional; la limpieza no incluye los valores del antiguo ocupante. */
-  tipoRevision?: 'fachada' | 'ocupar' | 'vaciar';
+  tipoRevision?: 'fachada' | 'ocupar' | 'vaciar' | 'numero';
   /** Metadatos de revisión; al confirmar un vacío se limpia esta lista funcional.
    * El registro técnico de seguridad sigue siendo independiente y protegido. */
   /** Las revisiones anteriores se conservan para revertir y auditar. */

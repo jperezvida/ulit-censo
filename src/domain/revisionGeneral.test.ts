@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { baseVacia } from './db';
 import type { BaseDatos } from './db';
 import type { RegistroOrigen } from './types';
-import { auditarRevisionGeneral, CAMPOS_DEL_NEGOCIO, datoRevisionGeneral, nombreEsMarcaDeVacio, propuestaVacioLimpio, revisarNumeroPortal, revisarRegistroGeneral } from './revisionGeneral';
+import { auditarRevisionGeneral, CAMPOS_DEL_NEGOCIO, datoRevisionGeneral, filasSinLocal, nombreEsMarcaDeVacio, numeroPortalCorregido, pendientesFase1, propuestaVacioLimpio, revisarNumeroPortal, revisarRegistroGeneral } from './revisionGeneral';
 
 const fila = (id: string, datos: Record<string, string>, resto: Partial<RegistroOrigen> = {}): RegistroOrigen =>
   ({ id, importacionId: 'it1', itinerarioId: 'it1', fila: Number(id.replace(/\D/g, '')) || 1, datos, ...resto });
@@ -185,5 +185,43 @@ describe('Fase 1 · revisión general', () => {
     expect(res.conIncidencias).toBe(35);
     expect(res.incidenciasPorTipo['vacio-con-nombre']).toBe(35);
     expect(res.incidenciasPorTipo['vacio-sin-fachada']).toBe(35);
+  });
+});
+
+describe('Fase 1 · filas sin local y número de portal', () => {
+  const vinculo = (id: string, localId: string | null) => ({ id: `v-${id}`, origen: { tipo: 'registro' as const, id }, localId,
+    confianza: localId ? 'confirmada' as const : 'sin-vinculo' as const, criterio: 'Prueba' });
+  const escena = () => {
+    const db = base();
+    db.registros = { r1: fila('r1', origen('0', 'Uno')), r2: fila('r2', { ...origen('0', 'Dos'), Num: '' }),
+      r3: fila('r3', { ...origen('0', 'Tres'), Num: '12-14' }), r4: fila('r4', origen('0', 'Cuatro'), { exclusion: { motivo: 'copia' } as never }),
+      h1: fila('h1', origen('0', 'Histórico'), { importacionId: 'historica' }) };
+    db.vinculos = Object.fromEntries([vinculo('r1', 'L1'), vinculo('r2', null), vinculo('r3', null), vinculo('r4', null), vinculo('h1', null)].map((v) => [v.id, v]));
+    return db;
+  };
+  it('cada fila sin local es UNA incidencia de la Revisión general, sin mezclar años ni excluidas', () => {
+    const db = escena();
+    const r = auditarRevisionGeneral(db, 'c26');
+    expect(Object.fromEntries(r.filas.map((f) => [f.id, f.incidencias.map((i) => i.tipo)])))
+      .toEqual({ r1: [], r2: ['numero-ausente'], r3: ['sin-local'] });
+    expect(r.incidenciasPorTipo['sin-local']).toBe(1);
+    expect(filasSinLocal(db, 'c26').map((x) => x.id)).toEqual(['r2', 'r3']);
+  });
+  it('el número vacío bloquea la categorización; «sin local» solo avisa', () => {
+    const p = pendientesFase1(auditarRevisionGeneral(escena(), 'c26'), 'IT1');
+    expect(p.bloquean).toBe(1);
+  });
+  it('la corrección del número resuelve la incidencia sin tocar el Excel original', () => {
+    const db = escena();
+    db.correccionesRegistros = { r2: { id: 'r2', registroId: 'r2', campanaId: 'c26', valores: { numero: 's/n' }, porId: 'x', fecha: '', motivo: '', historial: [] } };
+    db.vinculos['v-r2'].localId = 'L2';
+    const f = auditarRevisionGeneral(db, 'c26').filas.find((x) => x.id === 'r2')!;
+    expect(f.incidencias).toEqual([]);
+    expect(f.numero).toBe('s/n');
+    expect(db.registros.r2.datos.Num).toBe('');
+  });
+  it('normaliza lo que se escribe y rechaza lo que no es un portal', () => {
+    expect(['12', ' 12 b ', '12-B', '12 bis', 'S/N', 's / n.'].map(numeroPortalCorregido)).toEqual(['12', '12B', '12B', '12BIS', 's/n', 's/n']);
+    expect(['', '0', '-3', '12-14', '12345', 'abc', 'Km 3'].map(numeroPortalCorregido)).toEqual(Array(7).fill(null));
   });
 });

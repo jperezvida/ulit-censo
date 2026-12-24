@@ -3,9 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
-import { capacidadRevisionGeneral, type CapacidadRevisionGeneral } from '../../store/revisionGeneralReal';
+import { capacidadNumeroPortal, capacidadRevisionGeneral, type CambioRevisionGeneralReal, type CapacidadRevisionGeneral } from '../../store/revisionGeneralReal';
+import CorregirNumeroPortal from './CorregirNumeroPortal';
 import CorregirRevisionGeneral, { type BorradorRevisionGeneral } from './CorregirRevisionGeneral';
-import { auditarRevisionGeneral, type FilaRevisionGeneral } from '../../domain/revisionGeneral';
+import { auditarRevisionGeneral, filasSinLocal, INCIDENCIAS_DE_PORTAL, type FilaRevisionGeneral } from '../../domain/revisionGeneral';
 import { streetViewParaRevision } from '../../domain/streetViewRevision';
 import '../../styles/revision-general.css';
 
@@ -48,11 +49,14 @@ export default function RevisionGeneral() {
   const [borradores, setBorradores] = useState<Record<string, BorradorRevisionGeneral>>({});
   const [guardandoRegistro, setGuardandoRegistro] = useState(false);
   const [capacidad, setCapacidad] = useState<CapacidadRevisionGeneral>({ habilitada: false, motivo: 'Comprobando autorización…' });
+  const [capacidadPortal, setCapacidadPortal] = useState<CapacidadRevisionGeneral>({ habilitada: false, motivo: 'Comprobando autorización…' });
   useEffect(() => {
     if (!fuente?.soloLectura || campana?.anio !== 2026) return;
     let vigente = true;
     void capacidadRevisionGeneral().then((r) => { if (vigente) setCapacidad(r); })
       .catch(() => { if (vigente) setCapacidad({ habilitada: false, motivo: 'No se ha podido verificar la autorización de guardado.' }); });
+    void capacidadNumeroPortal().then((r) => { if (vigente) setCapacidadPortal(r); })
+      .catch(() => { if (vigente) setCapacidadPortal({ habilitada: false, motivo: 'No se ha podido verificar la autorización de guardado.' }); });
     return () => { vigente = false; };
   }, [fuente?.soloLectura, campana?.id, campana?.anio]);
   if (!campana || !resultado) return null;
@@ -108,6 +112,48 @@ export default function RevisionGeneral() {
     setFiltro(f);
     reiniciarRecorrido();
   };
+  const alGuardar = (cambio: CambioRevisionGeneralReal) => {
+    if (!fuente || !activa) return;
+    if (!fuente.aplicarCorreccionReal) throw new Error(
+      'Esta sesión no admite actualización segura de correcciones.');
+    // Fijar la secuencia ANTES de que la corrección quite una fila
+    // del filtro «Con incidencias».
+    if (!recorridoIds) setRecorridoIds(recorrido.map((f) => f.id));
+    fuente.aplicarCorreccionReal(cambio);
+    if (cambio.accion === 'numero' && activa.incidencias.some((i) => !INCIDENCIAS_DE_PORTAL.has(i.tipo))) {
+      setSeleccionado(activa.id);
+      setAvisoGuardado('Número guardado. Esta fila tiene además otra incidencia por revisar.');
+      setReinicioFicha((n) => n + 1);
+      return;
+    }
+    actualizarBorrador(activa.id, null);
+    if (cambio.accion === 'deshacer') {
+      setSeleccionado(activa.id);
+      setAvisoGuardado('Corrección deshecha. Se recuperó el estado anterior y puedes revisarlo.');
+      setReinicioFicha((n) => n + 1);
+      return;
+    }
+    const pendientePosterior = recorrido.slice(indice + 1).find((f) => f.incidencias.length > 0);
+    const siguiente = pendientePosterior ?? recorrido.slice(0, indice).find((f) => f.incidencias.length > 0);
+    if (siguiente) {
+      setSeleccionado(siguiente.id);
+      const nuevaPos = recorrido.findIndex((f) => f.id === siguiente.id);
+      if (nuevaPos >= limite) setLimite(nuevaPos + 20);
+      setAvisoGuardado(pendientePosterior
+        ? 'Guardado correctamente. Siguiente incidencia preparada.'
+        : 'Guardado correctamente. Continuamos con una incidencia anterior pendiente.');
+    } else {
+      setSeleccionado(activa.id);
+      setAvisoGuardado('Guardado. Has llegado al final de esta tanda. Puedes volver a las filas anteriores.');
+    }
+    setReinicioFicha((n) => n + 1);
+  };
+  // El número se corrige aparte: si es lo único que falla, no se pide además vacío/ocupado y metros.
+  const corrigePortal = !!activa && (activa.incidencias.some((i) => INCIDENCIAS_DE_PORTAL.has(i.tipo)) || !!activa.correccion?.valores.numero);
+  const corrigeEstado = !!activa && (activa.incidencias.some((i) => !INCIDENCIAS_DE_PORTAL.has(i.tipo))
+    || Object.keys(activa.correccion?.valores ?? {}).some((k) => k !== 'numero'));
+  const auditadas = new Set(resultado.filas.map((f) => f.id));
+  const otrasSinLocal = filasSinLocal(db, campana.id).filter((r) => !auditadas.has(r.id)).length;
   const actualizarBorrador = (id: string, borrador: BorradorRevisionGeneral | null) => {
     setBorradores((anteriores) => {
       const nuevos = { ...anteriores };
@@ -158,6 +204,7 @@ export default function RevisionGeneral() {
         onChange={(e) => { setBusqueda(e.target.value); reiniciarRecorrido(); }} /></label>
     </div>
 
+    {otrasSinLocal > 0 && <p className="rg-aviso">Además, {otrasSinLocal} fila(s) del censo importado de esta campaña no tienen local asociado. <Link to="/oficina/sin-local">Consultarlas</Link></p>}
     {resultado.examinadas === 0 && <div className="t-info">No hay filas de Excel confirmadas en esta campaña. La revisión comenzará cuando se incorporen sus itinerarios.</div>}
     {resultado.examinadas > 0 && <div className="rg-doscolumnas">
       <section className="rg-listado" aria-label="Registros para revisar">
@@ -218,7 +265,13 @@ export default function RevisionGeneral() {
             </div>)}
           </div> : <div className="rg-sin-inc"><CheckCircle2 size={17} /> No se han detectado contradicciones en esta fila.</div>}
           {fuente?.soloLectura && campana.anio === 2026
-            && (activa.incidencias.length > 0 || activa.correccion) && (
+            && corrigePortal && (
+            <CorregirNumeroPortal key={`portal-${activa.id}-${reinicioFicha}`} fila={activa}
+              capacidad={capacidadPortal} version={fuente.versionReal} bloqueado={guardandoRegistro}
+              onGuardada={alGuardar} onGuardandoChange={setGuardandoRegistro} />
+          )}
+          {fuente?.soloLectura && campana.anio === 2026
+            && corrigeEstado && (
             <CorregirRevisionGeneral key={`${activa.id}-${reinicioFicha}`}
               fila={activa} habilitada={capacidad.habilitada}
               version={fuente.versionReal} motivoBloqueo={capacidad.motivo}
@@ -226,35 +279,7 @@ export default function RevisionGeneral() {
               onBorradorChange={(borrador) => actualizarBorrador(activa.id, borrador)}
               onGuardandoChange={setGuardandoRegistro}
               onCancelar={() => setReinicioFicha((n) => n + 1)}
-              onGuardada={(cambio) => {
-                if (!fuente.aplicarCorreccionReal) throw new Error(
-                  'Esta sesión no admite actualización segura de correcciones.');
-                // Fijar la secuencia ANTES de que la corrección quite una fila
-                // del filtro «Con incidencias».
-                if (!recorridoIds) setRecorridoIds(recorrido.map((f) => f.id));
-                fuente.aplicarCorreccionReal(cambio);
-                actualizarBorrador(activa.id, null);
-                if (cambio.accion === 'deshacer') {
-                  setSeleccionado(activa.id);
-                  setAvisoGuardado('Corrección deshecha. Se recuperó el estado anterior y puedes revisarlo.');
-                  setReinicioFicha((n) => n + 1);
-                  return;
-                }
-                const pendientePosterior = recorrido.slice(indice + 1).find((f) => f.incidencias.length > 0);
-                const siguiente = pendientePosterior ?? recorrido.slice(0, indice).find((f) => f.incidencias.length > 0);
-                if (siguiente) {
-                  setSeleccionado(siguiente.id);
-                  const nuevaPos = recorrido.findIndex((f) => f.id === siguiente.id);
-                  if (nuevaPos >= limite) setLimite(nuevaPos + 20);
-                  setAvisoGuardado(pendientePosterior
-                    ? 'Guardado correctamente. Siguiente incidencia preparada.'
-                    : 'Guardado correctamente. Continuamos con una incidencia anterior pendiente.');
-                } else {
-                  setSeleccionado(activa.id);
-                  setAvisoGuardado('Guardado. Has llegado al final de esta tanda. Puedes volver a las filas anteriores.');
-                }
-                setReinicioFicha((n) => n + 1);
-              }}
+              onGuardada={alGuardar}
             />
           )}
           <ValorOriginal fila={activa} />
