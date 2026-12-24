@@ -10,6 +10,7 @@ import { AVISO_SIN_CLASIFICAR, avisosClasificacion } from './avisosClasificacion
 import { revisionFranquicia } from './franquicias';
 import { prepararRevisionCategoriaIT1 } from './revisionCategoriaIT1';
 import { prepararFranquiciasIT1 } from './revisionFranquiciaIT1';
+import { auditarRevisionGeneral, pendientesFase1 } from './revisionGeneral';
 import { prepararDigitalRegistros } from './revisionDigitalRegistros';
 import { problemasDigitales, type EstadoDigital } from './digital';
 import { estadoTramo, progresoItinerario } from './planificacion';
@@ -210,6 +211,10 @@ export interface ResumenItinerario {
   franquiciasExcel?: Contador;
   /** Revisión de los seis campos básicos por fila del Excel, no de locales físicos. */
   digitalExcel?: Contador;
+  /** Revisión general (Fase 1): filas del Excel sin incidencias frente a filas por corregir. */
+  revisionGeneral?: Contador;
+  /** Filas cuya corrección es obligatoria antes de empezar la categorización y las franquicias. */
+  revisionBloquea?: number;
   digital: Contador; // ocupados registrados
   franquicias: Contador; // ocupados registrados
   incidencias: number;
@@ -257,12 +262,15 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
     return propias.length ? { hechos: propias.filter((x) => x.confirmada).length,
       pendientes: propias.filter((x) => !x.confirmada).length } : undefined;
   };
+  const revision = es2026 ? auditarRevisionGeneral(db, campanaId) : null;
   const registrosDigitales = prepararDigitalRegistros(db, campanaId);
   for (const it of itinerarios) {
     const digitalPropias = registrosDigitales.filter(f => f.fila.registro.itinerarioId === it.id);
     const digitalExcel = { hechos: digitalPropias.filter(f => f.completa).length, pendientes: digitalPropias.filter(f => !f.completa).length };
     const categorizacionExcel = contar(categoriasExcel, it.id);
     const franquiciasExcel = contar(franquiciasExcelTodas, it.id);
+    const revisadas = revision?.filas.filter((f) => f.registro.itinerarioId === it.id) ?? [];
+    const conIncidencias = revisadas.filter((f) => f.incidencias.length).length;
     const propias = filas.filter((f) => f.itinerarioIds.includes(it.id));
     const p = progresoItinerario(db, it);
     const est = db.oficinaItinerarios[it.id];
@@ -274,6 +282,8 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
         pendientes: p.porEstado.pendiente, parciales: p.porEstado['parcial-incidencias'],
       },
       ...resumenDeFilas(propias),
+      ...(revision && revisadas.length ? { revisionGeneral: { hechos: revisadas.length - conIncidencias, pendientes: conIncidencias },
+        revisionBloquea: pendientesFase1(revision, it.codigo).bloquean } : {}),
       ...(digitalPropias.length ? { digitalExcel } : {}),
       ...(categorizacionExcel ? { categorizacionExcel } : {}),
       ...(franquiciasExcel ? { franquiciasExcel } : {}),

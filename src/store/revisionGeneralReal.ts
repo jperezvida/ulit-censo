@@ -1,5 +1,6 @@
 import type { CorreccionRegistro } from '../domain/types';
-import { CAMPOS_DEL_NEGOCIO } from '../domain/revisionGeneral';
+import { CAMPOS_DEL_NEGOCIO, numeroPortalCorregido } from '../domain/revisionGeneral';
+import type { Cambio } from './almacenSupabase';
 import { clienteServidor } from './clienteSupabase';
 
 /** Espacio real; nunca se usa la escritura genérica para Fase 1. */
@@ -19,7 +20,9 @@ export interface CambioRevisionGeneralReal {
   registroId: string;
   version: number;
   correccion: CorreccionRegistro | null;
-  accion?: 'guardar' | 'ocupar' | 'vaciar' | 'deshacer' | 'limpiar-fachada';
+  accion?: 'guardar' | 'ocupar' | 'vaciar' | 'deshacer' | 'limpiar-fachada' | 'numero';
+  /** Todas las entidades guardadas en la operación (número de portal: también el local y su vínculo). */
+  entidades?: Cambio[];
 }
 
 const RPC = 'ulit_censo_revision_fase1_2026';
@@ -135,4 +138,42 @@ export async function deshacerLimpiezaVacio(
     throw new Error('No se confirmó la restauración. Comprueba la ficha.');
   }
   return { registroId, version: version + 1, correccion: resultado.correccion ?? null, accion: 'deshacer' };
+}
+
+const RPC_NUMERO = 'ulit_censo_numero_portal_2026';
+
+/** Capacidad independiente (migración 0022): sin ella, el número se muestra como error pero no se edita. */
+export async function capacidadNumeroPortal(): Promise<CapacidadRevisionGeneral> {
+  const cliente = clienteServidor();
+  if (!cliente) return { habilitada: false, motivo: 'Conexión institucional no configurada.' };
+  const { data, error } = await cliente.rpc(RPC_NUMERO, {
+    p_espacio: ESPACIO_REVISION_2026, p_accion: 'estado', p_version_esperada: 0, p_registro_id: '', p_numero: '',
+  });
+  if (error) return { habilitada: false, motivo: ['PGRST202', '42883'].includes(error.code ?? '')
+    ? 'Guardar el número de portal aún no está activado en el servidor (migración 0022).'
+    : 'No se pudo comprobar la autorización para guardar el número.' };
+  const estado = data as CapacidadRevisionGeneral | null;
+  return estado?.habilitada === true && estado.alcance === 'numero-portal'
+    ? estado : { habilitada: false, motivo: 'Autorización no verificable.' };
+}
+
+/** Guarda el número (o «s/n») de una fila sin número válido y crea su local de 2026 en la misma operación. */
+export async function guardarNumeroPortal(registroId: string, version: number, numero: string): Promise<CambioRevisionGeneralReal> {
+  const cliente = clienteServidor();
+  if (!cliente) throw new Error('No se puede conectar con el servidor.');
+  const valor = numeroPortalCorregido(numero);
+  if (!valor || !registroId || !Number.isSafeInteger(version)) throw new Error('Indica un número de portal (por ejemplo 12 o 12B) o «s/n».');
+  const { data, error } = await cliente.rpc(RPC_NUMERO, {
+    p_espacio: ESPACIO_REVISION_2026, p_accion: 'guardar', p_version_esperada: version, p_registro_id: registroId, p_numero: valor,
+  });
+  if (error?.code === 'PT409') throw new Error('Otra corrección ha actualizado el censo. Recarga la ficha antes de volver a guardar.');
+  if (error) throw new Error(error.message.replace(/^ULIT Censo: /, ''));
+  const r = data as { version?: unknown; registroId?: unknown; accion?: unknown; correccion?: CorreccionRegistro; entidades?: Cambio[] } | null;
+  const enLista = (c: string, id?: string) => !!r?.entidades?.some((x) => x.c === c && !!x.v && (!id || x.id === id));
+  if (!r?.correccion || r.registroId !== registroId || r.accion !== 'numero' || Number(r.version) !== version + 1
+    || r.correccion.registroId !== registroId || r.correccion.campanaId !== CAMPANA_2026 || r.correccion.valores?.numero !== valor
+    || !Array.isArray(r.entidades) || !enLista('correccionesRegistros', registroId) || !enLista('locales') || !enLista('observaciones')) {
+    throw new Error('El servidor no confirmó el número. Comprueba la ficha antes de repetirlo.');
+  }
+  return { registroId, version: version + 1, correccion: r.correccion, accion: 'numero', entidades: r.entidades };
 }

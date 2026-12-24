@@ -35,7 +35,7 @@ un itinerario. Las reglas que antes se aplicaban a mano con operaciones SQL pasa
   aplicación aún no tiene en el servidor una corrección de número ni una exclusión de filas ya
   subidas. Cuando exista (requiere otra migración autorizada), pasarán a bloquear.
 
-## Migración 0021 (pendiente de autorización)
+## Migración 0021 (aplicada el 24-12-2026)
 
 `docs/persistencia/sql/20261224_0021_subida_itinerarios_automatica.sql` sustituye el cuerpo de
 `public.ulit_censo_importar_excel_2026` (misma firma, permisos y límite de 45 s) y amplía

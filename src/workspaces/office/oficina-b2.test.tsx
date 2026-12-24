@@ -57,20 +57,39 @@ describe('B2 · Oficina organizada por itinerarios (interfaz)', () => {
     expect(f).toBeDefined();
     montar('/oficina');
     const tarjeta = screen.getByRole('article',{name:'Itinerario IT1'});
+    const seguimiento = () => within(tarjeta).getByLabelText(/^Seguimiento de locales, Categoría:/).getAttribute('aria-label');
     expect(within(tarjeta).getByRole('button',
-      {name:/Categorización del Excel: 0 revisados, 1 pendientes/})).toBeInTheDocument();
-    const localesAntes = within(tarjeta).getByText(/Revisión de locales físicos:/).textContent;
+      {name:/^Categorización: 0 revisados, 1 pendientes/})).toBeInTheDocument();
+    const localesAntes = seguimiento();
     db.revisionesCategoriaRegistros!['fila-it1-panel'] = {
       id:'fila-it1-panel',registroId:'fila-it1-panel',campanaId:C26_SINT,
       estado:'aceptada',valores:f.existentes,porId:'p-marta',fecha:'2026-11-25T10:00:00Z',
     };
     act(() => useStore.setState({ db: { ...db } }));
     expect(within(tarjeta).getByRole('button',
-      {name:/Categorización del Excel: 1 revisados, 0 pendientes/})).toBeInTheDocument();
-    expect(within(tarjeta).getByText(/Revisión de locales físicos:/).textContent).toBe(localesAntes);
+      {name:/^Categorización: 1 revisados, 0 pendientes/})).toBeInTheDocument();
+    expect(seguimiento()).toBe(localesAntes);
     fireEvent.click(within(tarjeta).getByRole('button',
-      {name:/Categorización del Excel: 1 revisados, 0 pendientes/}));
+      {name:/^Categorización: 1 revisados, 0 pendientes/}));
     expect(ruta).toContain('/oficina/categoria-it1');
+  });
+
+  it('la Revisión general es un paso más: cuenta sus filas, va primero y no hay otra entrada para «sin local»', () => {
+    const db = esc.db;
+    const itId = esc.itinerarios[0];
+    db.itinerarios[itId].codigo = 'IT1';
+    db.importaciones['imp-rg'] = { id:'imp-rg',campanaId:C26_SINT,municipioId:MUN_SINT,tipo:'C-excel-itinerario',archivo:'IT1.xlsx',
+      huella:'f',fecha:'2026-10-01',filas:2,estado:'confirmada',resumen:{},procedencia:'simulado' };
+    for (const [id, num] of [['rg-1',''],['rg-2','4']]) db.registros[id] = { id,importacionId:'imp-rg',itinerarioId:itId,fila:2,
+      datos:{'Local Vacío':'0','Nombre del negocio':`Negocio ${id}`,'Dirección':'Calle Ficticia','Num':num} };
+    montar('/oficina');
+    const tarjeta = screen.getByRole('article',{name:'Itinerario IT1'});
+    expect(within(tarjeta).getByRole('button',{name:/^Revisión general: 1 correctas, 1 pendientes/})).toBeInTheDocument();
+    expect(within(tarjeta).getByRole('button',{name:/^Categorización: .*antes hay que terminar la Revisión general/})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:/Revisión general · 1 por revisar/})).toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/sin local/i})).not.toBeInTheDocument();
+    fireEvent.click(within(tarjeta).getByRole('button',{name:/^Continuar: Revisión general/}));
+    expect(ruta).toContain('/oficina/revision-general?it=IT1');
   });
 
   it('muestra primero los itinerarios con su progreso independiente', () => {
@@ -87,7 +106,7 @@ describe('B2 · Oficina organizada por itinerarios (interfaz)', () => {
   it('escenario 1 · abre un itinerario con campo terminado y oficina pendiente', () => {
     montar('/oficina');
     const it1 = screen.getByRole('article', { name: 'Itinerario IT-1' });
-    fireEvent.click(within(it1).getByRole('button', { name: /Categorización/ }));
+    fireEvent.click(within(it1).getByRole('button', { name: /^Categorización:/ }));
     expect(ruta).toContain(`/oficina/it/${esc.itinerarios[0]}`);
     expect(ruta).toContain('tarea=categorizacion');
     expect(screen.getByText(/IT-1 · Itinerario IT-1/)).toBeInTheDocument();

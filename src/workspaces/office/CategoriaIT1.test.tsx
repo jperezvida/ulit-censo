@@ -452,12 +452,16 @@ describe('Categorización · Revisión general (Fase 1) pendiente',()=>{
     expect(within(bloqueo).getByRole('link',{name:/Abrir la Revisión general de IT1/})).toHaveAttribute('href','/oficina/revision-general?it=IT1');
     expect(screen.queryByRole('region',{name:'Paso 1 · Validar categoría'})).not.toBeInTheDocument();
   });
-  it('un número de portal vacío se avisa en la Revisión general pero no impide empezar',async()=>{
+  it('un número de portal vacío se resuelve en la Revisión general antes de empezar',()=>{
     const sinNumero=()=>{ const db=fixture(); db.registros.r2.datos.Num=''; return db; };
     render(<Pantalla inicial={sinNumero}/>);
+    expect(screen.getByRole('alert',{name:'Revisión general pendiente'})).toHaveTextContent('IT1 tiene 1 fila con errores');
+    expect(screen.queryByRole('region',{name:'Paso 1 · Validar categoría'})).not.toBeInTheDocument();
+  });
+  it('«s/n» no es un error: no avisa ni bloquea',()=>{
+    render(<Pantalla inicial={()=>{ const db=fixture(); db.registros.r2.datos.Num='s/n'; return db; }}/>);
     expect(screen.queryByRole('alert',{name:'Revisión general pendiente'})).not.toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent('IT1 tiene 1 incidencia');
-    await listo();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
   it('ya empezada: avisa, enlaza y no bloquea',async()=>{
     const empezada=()=>{ const db=conIncidencia(); db.revisionesCategoriaRegistros={r1:{id:'r1',registroId:'r1',campanaId:'c26',estado:'aceptada',valores:{},porId:'responsable',fecha:'2026-11-16T10:00:00Z'}} as never; return db; };

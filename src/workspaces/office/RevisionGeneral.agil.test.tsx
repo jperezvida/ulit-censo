@@ -12,6 +12,8 @@ import RevisionGeneral from './RevisionGeneral';
 vi.mock('../../store/revisionGeneralReal', () => ({
   capacidadRevisionGeneral: vi.fn(async () => ({ habilitada: true, alcance: 'revision-vacios-completa' })),
   guardarCorreccionRevisionGeneral: vi.fn(),
+  capacidadNumeroPortal: vi.fn(async () => ({ habilitada: true, alcance: 'numero-portal' })),
+  guardarNumeroPortal: vi.fn(),
 }));
 
 const CAMPANA = 'c26';

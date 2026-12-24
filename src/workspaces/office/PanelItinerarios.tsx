@@ -1,9 +1,10 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BadgeCheck, ClipboardCheck, Clock, Globe, Lock, Map, Store, Tags } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BadgeCheck, Check, ClipboardCheck, Clock, Globe, Lock, Map, Store, Tags } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
-import { useFuenteOficina } from '../../store/fuenteOficina';
 import { ESTADO_OFICINA_TXT } from '../../domain/bloqueo';
 import type { Contador, ResumenItinerario } from '../../domain/oficina';
+import { auditarRevisionGeneral } from '../../domain/revisionGeneral';
 import { Sim, fmt, fmtFecha } from '../../components/ui';
 import { useResumenes } from './contextoOficina';
 import '../../styles/oficina-b2.css';
@@ -13,12 +14,7 @@ export default function PanelItinerarios() {
   const { db, campana, municipio } = useContexto();
   const resumenes = useResumenes();
   const nav = useNavigate();
-  const fuente = useFuenteOficina();
-  const sinLocal = campana ? (() => {
-    const ids = new Set(Object.values(db.importaciones).filter((i) => i.campanaId === campana.id && i.estado === 'confirmada').map((i) => i.id));
-    const asociados = new Set(Object.values(db.vinculos).filter((v) => v.origen.tipo === 'registro' && v.localId).map((v) => v.origen.id));
-    return Object.values(db.registros).filter((r) => ids.has(r.importacionId) && !asociados.has(r.id) && !r.exclusion).length;
-  })() : 0;
+  const porRevisar = useMemo(() => campana ? auditarRevisionGeneral(db, campana.id).conIncidencias : 0, [db, campana]);
   if (!campana) return null;
   const its = resumenes.filter((r) => r.itinerarioId);
   const fuera = resumenes.find((r) => !r.itinerarioId);
@@ -28,32 +24,29 @@ export default function PanelItinerarios() {
         <div>
           <div className="rotulo">04 · Oficina · {campana.nombre}</div>
           <h1>Itinerarios</h1>
-          <p className="muted">Cada itinerario tiene su propio progreso. Entra en uno para trabajar sus registros por tareas o por establecimientos.</p>
+          <p className="muted">Cada color es un paso del trabajo. Pulsa un paso para abrirlo o «Continuar» para seguir donde toca.</p>
         </div>
         <span className="esp" />
         {campana.procedencia === 'simulado' && <Sim texto={`${municipio.nombre}: datos ficticios`} />}
-        {fuente?.soloLectura && sinLocal > 0 && (
-          <button className="btn primario" onClick={() => nav('/oficina/sin-local')}>
-            <AlertTriangle size={15} /> Ver {fmt(sinLocal)} filas sin local
+        <div className="ofi-inicio-acciones">
+          <button className={`btn${porRevisar ? ' primario' : ''}`} onClick={() => nav('/oficina/revision-general')} title="Errores de los Excel incorporados: número de portal, vacíos, metros, filas sin local…">
+            <ClipboardCheck size={15} /> Revisión general{porRevisar > 0 && ` · ${fmt(porRevisar)} por revisar`}
           </button>
-        )}
-        {campana.anio === 2026 && <button className="btn" onClick={() => nav('/oficina/radar-digital-it1')}
-          title="Radar Digital: investigación de todos los negocios ocupados de la campaña 2026">
-          <Globe size={15} /> Radar Digital · campaña completa
-        </button>}
-        <button className="btn" onClick={() => nav('/oficina/revision-general')} title="Comprobación automática de coherencia de los Excel incorporados">
-          <ClipboardCheck size={15} /> Revisión general
-        </button>
-        <button className="btn" onClick={() => nav('/oficina/municipal')} title="Todos los registros de la campaña, sin separar por itinerario">
-          <Map size={15} /> Vista general municipal
-        </button>
+          {campana.anio === 2026 && <button className="btn" onClick={() => nav('/oficina/radar-digital-it1')}
+            title="Radar Digital: investigación de todos los negocios ocupados de la campaña 2026">
+            <Globe size={15} /> Radar Digital
+          </button>}
+          <button className="btn" onClick={() => nav('/oficina/municipal')} title="Todos los registros de la campaña, sin separar por itinerario">
+            <Map size={15} /> Vista general municipal
+          </button>
+        </div>
       </header>
 
       {its.length === 0 && <div className="t-info">Esta campaña no tiene itinerarios. Puedes trabajar en la vista general municipal.</div>}
 
       <div className="ofi-tarjetas">
         {its.map((r) => (
-          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onCategorizarIT1={() => nav(`/oficina/categoria-it1?it=${encodeURIComponent(r.codigo)}`)} onFranquiciaIT1={() => nav(`/oficina/franquicia-it1?it=${encodeURIComponent(r.codigo)}`)} onRadarDigitalIT1={() => nav(`/oficina/radar-digital-it1?it=${encodeURIComponent(r.codigo)}`)} />
+          <TarjetaItinerario key={r.itinerarioId} r={r} quien={r.cierre ? db.personas[r.cierre.porId]?.nombre ?? r.cierre.porId : undefined} onAbrir={(q) => nav(`/oficina/it/${r.itinerarioId}${q}`)} onRevisar={() => nav(`/oficina/revision-general?it=${encodeURIComponent(r.codigo)}`)} onCategorizarIT1={() => nav(`/oficina/categoria-it1?it=${encodeURIComponent(r.codigo)}`)} onFranquiciaIT1={() => nav(`/oficina/franquicia-it1?it=${encodeURIComponent(r.codigo)}`)} onRadarDigitalIT1={() => nav(`/oficina/radar-digital-it1?it=${encodeURIComponent(r.codigo)}`)} />
         ))}
       </div>
 
@@ -67,86 +60,104 @@ export default function PanelItinerarios() {
   );
 }
 
-function Progreso({ titulo, c, icono, onClick, etiquetaHechos = 'revisados' }: { titulo: string; c: Contador; icono: React.ReactNode; onClick?: () => void; etiquetaHechos?: string }) {
-  const total = c.hechos + c.pendientes;
-  const pct = total ? c.hechos / total : 0;
+type Fase = 'campo' | 'revision' | 'categorizacion' | 'digital' | 'franquicias';
+interface PasoItinerario {
+  fase: Fase;
+  titulo: string;
+  icono: React.ReactNode;
+  c: Contador;
+  hechos: string;
+  abrir?: () => void;
+  /** No se puede empezar hasta terminar la Revisión general. */
+  espera?: boolean;
+}
+
+/** Un paso del itinerario: color propio, lo que falta y un único destino. */
+function Paso({ p, siguiente }: { p: PasoItinerario; siguiente: boolean }) {
+  const total = p.c.hechos + p.c.pendientes;
+  const hecho = total > 0 && !p.c.pendientes;
   return (
-    <button className="ofi-prog" onClick={onClick} disabled={!onClick} aria-label={`${titulo}: ${c.hechos} ${etiquetaHechos}, ${c.pendientes} pendientes`}>
-      <span className="ofi-prog-t">{icono}{titulo}</span>
-      <span className="ofi-prog-barra"><i style={{ width: `${pct * 100}%` }} /></span>
-      <span className="ofi-prog-n">
-        <b>{fmt(c.hechos)}</b> {etiquetaHechos} · <span className={c.pendientes ? 'ofi-pend' : 'muted'}>{fmt(c.pendientes)} pendientes</span>
-      </span>
-    </button>
+    <li>
+      <button className={`itp fase-${p.fase}${siguiente ? ' siguiente' : ''}`} onClick={p.abrir} disabled={!p.abrir}
+        aria-label={`${p.titulo}: ${p.c.hechos} ${p.hechos}, ${p.c.pendientes} pendientes${p.espera ? '; antes hay que terminar la Revisión general' : ''}`}
+        title={p.espera ? 'Antes hay que terminar la Revisión general' : `${fmt(p.c.hechos)} de ${fmt(total)} ${p.hechos}`}>
+        <span className="itp-icono" aria-hidden="true">{p.icono}</span>
+        <span className="itp-titulo">{p.titulo}</span>
+        <span className="itp-estado">
+          {total === 0 ? <span className="muted">Sin datos</span>
+            : hecho ? <><Check size={14} /> Hecho</>
+              : <>{p.espera && <Lock size={12} />}<b>{fmt(p.c.pendientes)}</b> pendientes</>}
+        </span>
+        <span className="itp-barra" aria-hidden="true"><i style={{ width: `${total ? (p.c.hechos / total) * 100 : 0}%` }} /></span>
+      </button>
+    </li>
   );
 }
 
-function TarjetaItinerario({ r, quien, onAbrir, onCategorizarIT1, onFranquiciaIT1, onRadarDigitalIT1 }: { r: ResumenItinerario; quien?: string; onAbrir: (query: string) => void; onCategorizarIT1: () => void; onFranquiciaIT1: () => void; onRadarDigitalIT1: () => void }) {
+function TarjetaItinerario({ r, quien, onAbrir, onRevisar, onCategorizarIT1, onFranquiciaIT1, onRadarDigitalIT1 }: { r: ResumenItinerario; quien?: string; onAbrir: (query: string) => void; onRevisar: () => void; onCategorizarIT1: () => void; onFranquiciaIT1: () => void; onRadarDigitalIT1: () => void }) {
   const cerrada = r.estado === 'revision-cerrada';
+  const espera = (c: Contador) => !!r.revisionBloquea && c.hechos === 0 && c.pendientes > 0;
+  const tarea = (t: string) => () => onAbrir(`?tarea=${t}&filtro=pendientes`);
+  // Con Excel incorporado se trabaja por fila; el seguimiento por local queda en «Más detalles».
+  const pasos: PasoItinerario[] = [
+    { fase: 'campo', titulo: 'Trabajo de campo', icono: <Store size={16} />, c: r.campo, hechos: 'registrados', abrir: r.campo.pendientes ? () => onAbrir('?tarea=todos&filtro=sin-visitar') : undefined },
+    ...(r.revisionGeneral ? [{ fase: 'revision' as const, titulo: 'Revisión general', icono: <ClipboardCheck size={16} />, c: r.revisionGeneral, hechos: 'correctas', abrir: onRevisar }] : []),
+    { fase: 'categorizacion', titulo: 'Categorización', icono: <Tags size={16} />, c: r.categorizacionExcel ?? r.categorizacion, hechos: 'revisados', abrir: r.categorizacionExcel ? onCategorizarIT1 : tarea('categorizacion'), espera: !!r.categorizacionExcel && espera(r.categorizacionExcel) },
+    { fase: 'digital', titulo: 'Presencia digital', icono: <Globe size={16} />, c: r.digitalExcel ?? r.digital, hechos: 'revisados', abrir: r.digitalExcel ? onRadarDigitalIT1 : tarea('digital') },
+    { fase: 'franquicias', titulo: 'Franquicias', icono: <BadgeCheck size={16} />, c: r.franquiciasExcel ?? r.franquicias, hechos: 'revisados', abrir: r.franquiciasExcel ? onFranquiciaIT1 : tarea('franquicias'), espera: !!r.franquiciasExcel && espera(r.franquiciasExcel) },
+  ];
+  const siguiente = pasos.find((p) => p.c.pendientes > 0 && p.abrir);
+  const porLocal = [
+    r.categorizacionExcel && { t: 'Categoría', c: r.categorizacion, tarea: 'categorizacion' },
+    r.digitalExcel && { t: 'Presencia digital', c: r.digital, tarea: 'digital' },
+    r.franquiciasExcel && { t: 'Franquicia', c: r.franquicias, tarea: 'franquicias' },
+  ].filter((x) => !!x);
   return (
     <article className={`ofi-tarjeta ${cerrada ? 'cerrada' : ''} ${r.estado === 'validado' ? 'validada' : ''}`} aria-label={`Itinerario ${r.codigo}`}>
       <header>
-        <b className="mono">{r.codigo}</b>
-        <span className="ofi-tarjeta-nombre">{r.nombre}</span>
+        <h2>{r.codigo}</h2>
+        {r.nombre !== `Itinerario ${r.codigo}` && <span className="ofi-tarjeta-nombre">{r.nombre}</span>}
+        <span className="muted ofi-tarjeta-total">{fmt(r.revisionGeneral ? r.revisionGeneral.hechos + r.revisionGeneral.pendientes : r.total)} registros</span>
         <span className="esp" />
-        <EstadoRevision estado={r.estado} />
+        {r.estado !== 'en-revision' && <EstadoRevision estado={r.estado} />}
       </header>
-      <div className="ofi-calles muted">
-        {fmt(r.calles.total)} calles · {fmt(r.calles.completadas)} completadas{r.calles.sinLocales ? ` (${r.calles.sinLocales} sin locales)` : ''}
-        {r.calles.enCurso ? ` · ${r.calles.enCurso} en curso` : ''}{r.calles.parciales ? ` · ${r.calles.parciales} parciales` : ''}
-      </div>
-      <Progreso titulo="Trabajo de campo" c={r.campo} etiquetaHechos="registrados" icono={<Store size={13} />} onClick={r.campo.pendientes ? () => onAbrir('?tarea=todos&filtro=sin-visitar') : undefined} />
-      {r.categorizacionExcel ? <>
-        <Progreso titulo="Categorización del Excel" c={r.categorizacionExcel} icono={<Tags size={13} />}
-          onClick={onCategorizarIT1} />
-        <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}
-          title="La categorización revisada por fila del Excel no equivale a validar un local físico ni resuelve las filas sin vincular.">
-          Revisión de locales físicos: <b>{fmt(r.categorizacion.hechos)} de {fmt(r.categorizacion.hechos + r.categorizacion.pendientes)}</b> con revisión de Oficina
-          {' · '}<button type="button" className="btn s fantasma" style={{ padding: '0 3px', fontSize: 12 }}
-            onClick={() => onAbrir('?tarea=categorizacion&filtro=pendientes')}>Ver seguimiento de locales</button>
-        </div>
-      </> : <Progreso titulo="Categorización" c={r.categorizacion} icono={<Tags size={13} />}
-        onClick={() => onAbrir('?tarea=categorizacion&filtro=pendientes')} />}
-      {r.digitalExcel ? <>
-        <Progreso titulo="Revisión digital guardada (6 campos por registro)" c={r.digitalExcel} icono={<Globe size={13}/>} onClick={onRadarDigitalIT1}/>
-        <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>
-          Presencia digital de locales físicos: <b>{fmt(r.digital.hechos)} de {fmt(r.digital.hechos + r.digital.pendientes)}</b>
-          {' · '}<button type="button" className="btn s fantasma" style={{ padding: '0 3px', fontSize: 12 }}
-            onClick={() => onAbrir('?tarea=digital&filtro=pendientes')}>Ver seguimiento de locales</button>
-          <button type="button" className="btn s fantasma" onClick={onRadarDigitalIT1}>
-            <Globe size={13}/> Abrir Radar Digital
-          </button>
-          <span style={{ display:'block', fontSize: 11 }}>Solo cuentan las seis decisiones guardadas en el servidor; no equivale a verificar el local físico.</span>
-        </div>
-      </> : <Progreso titulo="Presencia digital" c={r.digital} icono={<Globe size={13} />} onClick={() => onAbrir('?tarea=digital&filtro=pendientes')} />}
-      {r.franquiciasExcel ? <>
-        <Progreso titulo="Franquicias del Excel" c={r.franquiciasExcel} icono={<BadgeCheck size={13} />} onClick={onFranquiciaIT1} />
-        <div className="muted" style={{ fontSize: 12, padding: '3px 0 9px' }}>
-          Revisión de franquicias en locales físicos: <b>{fmt(r.franquicias.hechos)} de {fmt(r.franquicias.hechos+r.franquicias.pendientes)}</b>
-          {' · '}<button type="button" className="btn s fantasma" style={{padding:'0 3px',fontSize:12}}
-            onClick={()=>onAbrir('?tarea=franquicias&filtro=pendientes')}>Ver seguimiento de locales</button>
-        </div>
-      </> : <Progreso titulo="Franquicias" c={r.franquicias} icono={<BadgeCheck size={13} />}
-        onClick={() => onAbrir('?tarea=franquicias&filtro=pendientes')} />}
-      <button className="ofi-fila-dato ofi-incid" onClick={() => onAbrir('?tarea=incidencias&filtro=pendientes')} disabled={!r.incidencias && !r.errores}>
-        <span><AlertTriangle size={13} /> Incidencias y contradicciones</span>
-        <span>
-          <b className={r.incidencias ? 'ofi-pend' : 'muted'}>{fmt(r.incidencias)}</b>
-          {r.errores > 0 && <span className="muted"> · {fmt(r.errores)} con errores</span>}
-          {r.cronologiaIncierta > 0 && <span className="chip dudoso" style={{ marginLeft: 6 }}><Clock size={11} /> {r.cronologiaIncierta} cronología</span>}
-          {r.avisos > 0 && <span className="tag amarillo" style={{ marginLeft: 6 }} title="Clasificaciones sospechosas: avisos no bloqueantes para revisión humana">{fmt(r.avisos)} avisos de clasificación</span>}
-        </span>
-      </button>
-      <div className="ofi-fila-dato">
-        <span className="muted">Revisión final</span>
-        <span style={{ fontSize: 12 }}>
-          {r.cierre ? `${r.cierre.accion === 'reabrir' ? 'Reabierto' : r.cierre.accion === 'validar' ? 'Validado' : 'Cerrado'} por ${quien} · ${fmtFecha(r.cierre.fecha)}` : 'Sin cerrar'}
-        </span>
-      </div>
+      <ol className="itp-lista">
+        {pasos.map((p) => <Paso key={p.fase} p={p} siguiente={p === siguiente} />)}
+      </ol>
       <footer>
-        <button className="btn s primario" onClick={() => onAbrir('?tarea=todos&filtro=pendientes')}>Abrir pendientes <ArrowRight size={13} /></button>
-        <button className="btn s fantasma" onClick={() => onAbrir('?tarea=todos&filtro=todos')}>Todos los registros ({fmt(r.total)})</button>
+        {siguiente
+          ? <button className="btn primario" onClick={siguiente.abrir}>Continuar: {siguiente.titulo} <ArrowRight size={14} /></button>
+          : <span className="itp-completo"><Check size={15} /> Todos los pasos hechos</span>}
+        <button className="btn fantasma" onClick={() => onAbrir('?tarea=todos&filtro=todos')}>Ver registros</button>
       </footer>
+      <details className="itp-mas">
+        <summary>Más detalles</summary>
+        {r.calles.total > 0 && <div className="ofi-calles muted">
+          {fmt(r.calles.total)} calles · {fmt(r.calles.completadas)} completadas{r.calles.sinLocales ? ` (${r.calles.sinLocales} sin locales)` : ''}
+          {r.calles.enCurso ? ` · ${r.calles.enCurso} en curso` : ''}{r.calles.parciales ? ` · ${r.calles.parciales} parciales` : ''}
+        </div>}
+        {porLocal.length > 0 && <>
+          <h3 title="La revisión por fila del Excel no equivale a validar el local físico.">Seguimiento por local físico</h3>
+          {porLocal.map((x) => <button key={x.t} className="ofi-fila-dato" onClick={tarea(x.tarea)}
+            aria-label={`Seguimiento de locales, ${x.t}: ${x.c.hechos} de ${x.c.hechos + x.c.pendientes}`}>
+            <span>{x.t}</span><span className="muted">{fmt(x.c.hechos)} de {fmt(x.c.hechos + x.c.pendientes)}</span>
+          </button>)}
+        </>}
+        <button className="ofi-fila-dato" onClick={tarea('incidencias')} disabled={!r.incidencias && !r.errores}>
+          <span>Incidencias por local</span>
+          <span className="muted">
+            {fmt(r.incidencias)}{r.errores > 0 && ` · ${fmt(r.errores)} con errores`}
+            {r.cronologiaIncierta > 0 && <span className="chip dudoso" style={{ marginLeft: 6 }}><Clock size={11} /> {r.cronologiaIncierta} cronología</span>}
+            {r.avisos > 0 && <span className="tag amarillo" style={{ marginLeft: 6 }} title="Clasificaciones sospechosas: avisos no bloqueantes para revisión humana">{fmt(r.avisos)} avisos de clasificación</span>}
+          </span>
+        </button>
+        <div className="ofi-fila-dato">
+          <span>Revisión final</span>
+          <span className="muted">
+            {r.cierre ? `${r.cierre.accion === 'reabrir' ? 'Reabierto' : r.cierre.accion === 'validar' ? 'Validado' : 'Cerrado'} por ${quien} · ${fmtFecha(r.cierre.fecha)}` : 'Sin cerrar'}
+          </span>
+        </div>
+      </details>
     </article>
   );
 }

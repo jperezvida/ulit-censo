@@ -107,3 +107,10 @@
   .rg-streetview-enlace { min-height: 40px; }
   .rg-streetview-aviso { max-width: 100%; }
 }
+
+/* Número de portal: campo, «s/n» y guardar en una sola fila. */
+.rg-editor h3 svg { vertical-align: -2px; }
+.rg-portal { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.rg-portal .input { flex: 1 1 120px; width: auto; min-width: 0; min-height: 43px; }
+.rg-portal .rg-opcion { flex: 1 1 170px; padding: 0 12px; }
+.rg-portal .btn { flex: 1 1 200px; min-height: 43px; justify-content: center; }

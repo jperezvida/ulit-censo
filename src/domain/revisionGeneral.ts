@@ -11,7 +11,7 @@ export type TipoIncidenciaGeneral =
   | 'estado-ausente' | 'estado-invalido' | 'vacio-con-nombre'
   | 'vacio-sin-fachada' | 'vacio-con-clasificacion' | 'vacio-con-franquicia'
   | 'vacio-con-digital' | 'vacio-con-observaciones' | 'ocupado-sin-nombre' | 'ocupado-con-fachada'
-  | 'numero-ausente' | 'numero-invalido' | 'negocio-repetido-en-portal';
+  | 'numero-ausente' | 'numero-invalido' | 'negocio-repetido-en-portal' | 'sin-local';
 
 export interface IncidenciaGeneral {
   tipo: TipoIncidenciaGeneral;
@@ -114,13 +114,35 @@ function indicioPositivo(valor: string): boolean {
 }
 
 /**
- * Incidencias que la Revisión general aún no puede corregir desde la aplicación (no hay corrección
- * de número de portal ni exclusión de filas en el servidor). Se muestran como errores, pero no
- * impiden empezar la categorización hasta que exista esa corrección.
+ * Incidencias que se avisan pero no impiden empezar la categorización: excluir una fila repetida aún
+ * no se puede hacer desde la aplicación, y una fila sin local puede depender de reconocer su calle.
  */
 export const INCIDENCIAS_SIN_CORRECCION: ReadonlySet<TipoIncidenciaGeneral> = new Set<TipoIncidenciaGeneral>([
-  'numero-ausente', 'numero-invalido', 'negocio-repetido-en-portal',
+  'negocio-repetido-en-portal', 'sin-local',
 ]);
+
+/** Incidencias que se resuelven indicando el número de portal (o «s/n»), que además crea el local. */
+export const INCIDENCIAS_DE_PORTAL: ReadonlySet<TipoIncidenciaGeneral> = new Set<TipoIncidenciaGeneral>([
+  'numero-ausente', 'numero-invalido', 'sin-local',
+]);
+
+/** Normaliza lo que escribe la persona: «12», «12B», «12BIS» o «s/n»; null si no es un portal. */
+export function numeroPortalCorregido(texto: string): string | null {
+  const t = texto.trim();
+  if (/^s\s*\/\s*n\.?$/i.test(t)) return 's/n';
+  const m = /^([1-9]\d{0,3})\s*-?\s*([a-zñ]{1,3})?$/i.exec(t);
+  return m ? `${m[1]}${(m[2] ?? '').toUpperCase()}` : null;
+}
+
+/** Filas confirmadas de la campaña, no excluidas, sin local asociado (cualquier tipo de importación). */
+export function filasSinLocal(db: BaseDatos, campanaId: string): RegistroOrigen[] {
+  const importaciones = new Set(Object.values(db.importaciones)
+    .filter((i) => i.campanaId === campanaId && i.estado === 'confirmada').map((i) => i.id));
+  const asociados = new Set(Object.values(db.vinculos)
+    .filter((v) => v.origen.tipo === 'registro' && v.localId).map((v) => v.origen.id));
+  return Object.values(db.registros)
+    .filter((r) => importaciones.has(r.importacionId) && !asociados.has(r.id) && !r.exclusion);
+}
 
 /** Filas de un itinerario con incidencias de Fase 1: las que bloquean y las que solo se avisan. */
 export function pendientesFase1(resultado: ResultadoRevisionGeneral, itinerario: string): { bloquean: number; avisan: number } {
@@ -231,7 +253,7 @@ export function auditarRevisionGeneral(db: BaseDatos, campanaId: string, opcione
         itinerario: db.itinerarios[registro.itinerarioId ?? '']?.codigo ?? 'Sin itinerario',
         direccion: datoRevisionGeneral(registro, 'direccion', valores) || 'Sin calle consignada',
         // Sin número consignado no es «s/n» (que sí es un dato): se muestra como tal.
-        numero: datoRevisionGeneral(registro, 'numero', valores) || 'sin número',
+        numero: datoRevisionGeneral(registro, 'numero', valores) || 'número en blanco',
         nombre: nombreEsMarcaDeVacio(datoRevisionGeneral(registro, 'nombre', valores))
           ? '' : datoRevisionGeneral(registro, 'nombre', valores),
         estado, incidencias, correccion: vigente,
@@ -252,6 +274,14 @@ export function auditarRevisionGeneral(db: BaseDatos, campanaId: string, opcione
       f.incidencias.push({ tipo: 'negocio-repetido-en-portal', titulo: 'Negocio repetido en el mismo portal',
         detalle: `«${f.nombre}» aparece también en la fila ${otras} de este itinerario, en el mismo portal. Comprobar si es una fila copiada.` });
     }
+  }
+  // «Sin local» no es otra bandeja: es una incidencia más. Si ya falta el número, esa es la causa.
+  const sinLocal = new Set(Object.values(db.vinculos)
+    .filter((v) => v.origen.tipo === 'registro' && !v.localId).map((v) => v.origen.id));
+  if (!opciones.todasLasImportaciones) for (const f of filas) {
+    if (!sinLocal.has(f.id) || f.incidencias.some((i) => INCIDENCIAS_DE_PORTAL.has(i.tipo))) continue;
+    f.incidencias.push({ tipo: 'sin-local', titulo: 'Fila sin local asociado',
+      detalle: 'Con la calle y el número del Excel no se pudo crear su local. Comprobar el número de portal o indicar «s/n».' });
   }
   const incidenciasPorTipo: ResultadoRevisionGeneral['incidenciasPorTipo'] = {};
   for (const f of filas) for (const inc of f.incidencias) {
