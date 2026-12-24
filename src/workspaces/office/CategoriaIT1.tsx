@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, SkipForward, XCircle } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
@@ -221,7 +221,8 @@ function CategoriaItinerario({ itinerario, selector }: { itinerario: string; sel
   };
 
   // Teclado del paso 1: Enter acepta · N/Supr rechaza · ←/→ recorre lo ya decidido.
-  useEffect(() => {
+  // `useLayoutEffect`: el teclado cambia a la vez que la pantalla; diferido, una tecla inmediata usaba el estado anterior.
+  useLayoutEffect(() => {
     if (paso !== 1) return;
     const alPulsar = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;

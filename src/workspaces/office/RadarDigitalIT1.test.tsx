@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { baseVacia } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import RadarDigitalIT1 from './RadarDigitalIT1';
+import { pulsarAlPintar } from '../../test-pulsar-al-pintar';
 import { capacidadDigitalReal, guardarDigitalReal, rectificarDigitalReal, type CambioDigitalReal } from '../../store/revisionDigitalReal';
 vi.mock('../../store/revisionDigitalReal',()=>({SIN_CAPACIDAD:{habilitada:false,sinEnlace:false,busquedaMaps:false,rectificar:false},
   capacidadDigitalReal:vi.fn(async()=>({habilitada:true,sinEnlace:false,busquedaMaps:false,rectificar:false})),guardarDigitalReal:vi.fn(),rectificarDigitalReal:vi.fn()}));
@@ -504,6 +505,34 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
     await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
     expect(guardarDigitalReal).toHaveBeenLastCalledWith('reg1',20,identidad(1),{web:{valor:'no'}});
     await waitFor(()=>expect(within(foco()).getByRole('heading',{name:'Comercio ficticio 2'})).toBeInTheDocument());
+  });
+
+  it('al pasar solo al siguiente tras guardar, una tecla inmediata decide sobre el negocio que se ve, no sobre el anterior',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    render(<Real aplicar={vi.fn()}/>);
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Revisión digital oficial'})).toHaveTextContent('guardado oficial habilitado'));
+    fireEvent.click(within(filaCampo(1)).getByRole('button',{name:'Web oficial: comprobado que no tiene'}));
+    let confirmar!:(c:CambioDigitalReal)=>void;
+    vi.mocked(guardarDigitalReal).mockImplementationOnce(()=>new Promise((r)=>{ confirmar=r; }));
+    fireEvent.keyDown(document.body,{key:'Enter'});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenCalled());
+    const antes=JSON.stringify(trabajo().reg1.decisiones);
+    setTimeout(()=>confirmar({registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}})}),0);
+    await pulsarAlPintar(()=>foco().querySelector('h2')?.textContent==='Comercio ficticio 2',{key:'n'});
+    await waitFor(()=>expect(Object.values(trabajo().reg2?.decisiones??{})).toEqual([expect.objectContaining({valor:'no'})]));
+    expect(JSON.stringify(trabajo().reg1.decisiones)).toBe(antes);
+  });
+
+  it('Enter en el mismo instante en que llega el permiso guarda en el censo, no se queda en «sin guardar»',async()=>{
+    let permitir!:(c:typeof V2)=>void;
+    vi.mocked(capacidadDigitalReal).mockImplementationOnce(()=>new Promise((r)=>{ permitir=r; }));
+    vi.mocked(guardarDigitalReal).mockResolvedValue({registroId:'reg1',version:21,revision:revision(1,{web:{valor:'no'}})});
+    render(<Real aplicar={vi.fn()}/>);
+    fireEvent.click(within(filaCampo(1)).getByRole('button',{name:'Web oficial: comprobado que no tiene'}));
+    vi.mocked(guardarDigitalReal).mockClear();
+    setTimeout(()=>permitir(V2),0);
+    await pulsarAlPintar(()=>!!screen.getByRole('status',{name:'Revisión digital oficial'}).textContent?.includes('guardado oficial habilitado'),{key:'Enter'});
+    await waitFor(()=>expect(guardarDigitalReal).toHaveBeenCalledWith('reg1',20,identidad(1),{web:{valor:'no'}}));
   });
 
   it('«Sí, sin enlace»: con la 0019 se guarda sin URL (también con Mayús+número); con la 0018 se queda en el borrador',async()=>{

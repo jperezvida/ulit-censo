@@ -8,6 +8,7 @@ import { crearColaFranquiciaIT1, type EstadoColaFranquiciaIT1 } from '../../stor
 import { guardarFranquiciaIT1, type CambioFranquiciaIT1 } from '../../store/franquiciaIT1Real';
 import { capacidadFranquiciaIT1 } from '../../store/franquiciaIT1Real';
 import FranquiciaIT1 from './FranquiciaIT1';
+import { pulsarAlPintar } from '../../test-pulsar-al-pintar';
 
 vi.mock('../../store/franquiciaIT1Real',()=>({
   capacidadFranquiciaIT1: vi.fn(async()=>({habilitada:true})),
@@ -109,16 +110,7 @@ describe('IT1 · franquicias, interacción teclado y aceptación masiva',()=>{
     render(<Pantalla/>);
     const boton=screen.getByRole('button',{name:/Correcto/}) as HTMLButtonElement;
     expect(boton).toBeDisabled();
-    // Máquina lenta: cada consulta del reloj avanza 10 ms, así React cede el turno tras pintar y deja los
-    // efectos diferidos para después. Se pulsa justo en ese hueco (falló así en la integración continua).
-    let reloj=performance.now();
-    const lento=vi.spyOn(performance,'now').mockImplementation(()=>(reloj+=10));
-    await new Promise<void>((listo)=>{
-      const mirar=new MutationObserver(()=>{ if(boton.disabled) return; mirar.disconnect();
-        fireEvent.keyDown(document.body,{key:'Enter'}); listo(); });
-      mirar.observe(document.body,{subtree:true,attributes:true,childList:true});
-    });
-    lento.mockRestore();
+    await pulsarAlPintar(()=>!boton.disabled,{key:'Enter'});
     await waitFor(()=>expect(guardarFranquiciaIT1).toHaveBeenCalledWith(expect.objectContaining({accion:'aceptar'}),expect.any(Number)));
   });
 
