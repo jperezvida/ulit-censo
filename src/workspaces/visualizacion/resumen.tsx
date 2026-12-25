@@ -125,6 +125,7 @@ export function Resumen({ db, datos, unidades, filtros, setFiltros }: Contexto) 
           </div>
           <div className="vz-bloque-acc"><Conmutador etiqueta="Vista del mapa" valor={vistaActiva} opciones={vistas} onCambio={setVista} /></div>
         </header>
+        {conGeo && motivoVista('3d') && <p className="vz-nota-3d">Vista 3D no disponible. {motivoVista('3d')}</p>}
         {conGeo && vista === 'calles' && <div className="vz-mapa-capas"><Conmutador etiqueta="Capa del mapa" valor={capa} opciones={CAPAS} onCambio={setCapa} /></div>}
         {ignorados.length > 0 && <p className="vz-nota-filtro">El {ignorados.join(' y el ')} no se aplican al mapa ni a los rankings: comparan los cuatro grupos (los vacíos no tienen sector ni franquicia).</p>}
         {conGeo
