@@ -7,6 +7,7 @@ import { aplicarEscenario, prepararEscenario } from './incorporacionDemo';
 import { datosCampana } from './panel';
 import { clavePortal, desplazamientoGrupo, posicionesEstablecimientos } from './posiciones';
 import { distanciaPuntoLinea } from './geo';
+import { claveVia, type Portales } from './portales';
 import type { BaseDatos } from './db';
 
 /** Datos FICTICIOS: la demostración (Medina, callejero simulado) y el escenario C1d sin geometría. */
@@ -32,7 +33,7 @@ describe('Mapa por establecimientos · posiciones', () => {
     const copia = JSON.stringify(demo.locales);
     const { d, r } = pos(demo, 'camp-medina-2025');
     const locales = d.unidades.filter((u) => u.localId).length;
-    expect(r.porTipo).toEqual({ verificada: 0, aproximada: 0, simulada: locales });
+    expect(r.porTipo).toEqual({ verificada: 0, portal: 0, aproximada: 0, simulada: locales });
     expect(r.posiciones).toHaveLength(locales);
     expect(new Set(r.posiciones.map((p) => p.localId)).size).toBe(locales);
     // Cada punto queda junto a SU calle (a la distancia de la acera), nunca en otro sitio.
@@ -76,6 +77,38 @@ describe('Mapa por establecimientos · posiciones', () => {
     expect(pa.coord).toEqual(db.locales[a].coord);
     expect(db.locales[a].coordVerificada).toBeUndefined();
     expect(r.porTipo).toMatchObject({ verificada: 1, aproximada: 1 });
+  });
+
+  it('con portales oficiales: el local real sin posición se sitúa en su portal, sin guardarse; el verificado prevalece y el ficticio no los usa', () => {
+    const base = datosCampana(demo, 'camp-medina-2025');
+    const [real, cerca, verif, fict] = base.unidades.filter((u) => u.localId && u.numero !== null && demo.locales[u.localId].coord);
+    const locales = { ...demo.locales };
+    for (const u of [real, cerca]) locales[u.localId!] = { ...locales[u.localId!], coord: undefined, procedencia: 'importado' };
+    locales[verif.localId!] = { ...locales[verif.localId!], coordVerificada: { fuente: 'gps-campo', fecha: '2026-09-10' } };
+    const db: BaseDatos = { ...demo, locales, municipios: { ...demo.municipios, [base.municipio.id]: { ...base.municipio, escenarioDemo: undefined } } };
+    const portales: Portales = { fuente: { release: '', escala: 1, portales: 0, licencia: '' }, porCalle: new Map() };
+    const poner = (u: typeof real, n: number, c: [number, number]) => {
+      const k = claveVia(db.calles[u.calleId].nombre);
+      portales.porCalle.set(k, new Map([...(portales.porCalle.get(k) ?? []), [String(n), c]]));
+    };
+    poner(verif, verif.numero!, [3, 3]);
+    poner(fict, fict.numero!, [4, 4]);
+    const unidades = [
+      { ...real, numero: 9001, sufijo: undefined, procedencia: 'importado' as const }, { ...cerca, numero: 9104, sufijo: undefined, procedencia: 'importado' as const },
+      { ...verif, procedencia: 'importado' as const }, { ...fict, procedencia: 'simulado' as const },
+    ];
+    poner(real, 9001, [1, 1]);
+    poner(cerca, 9102, [2, 2]);
+    const copia = JSON.stringify(db.locales);
+    const con = posicionesEstablecimientos(db, db.municipios[base.municipio.id], unidades, portales);
+    const de = (u: typeof real) => con.posiciones.find((p) => p.localId === u.localId);
+    expect(de(real)).toMatchObject({ tipo: 'portal', coord: [1, 1] });
+    expect(de(cerca)).toMatchObject({ tipo: 'aproximada', coord: [2, 2] });
+    expect(de(verif)).toMatchObject({ tipo: 'verificada', coord: db.locales[verif.localId!].coord });
+    expect(de(fict)?.tipo).toBe('simulada');
+    expect(JSON.stringify(db.locales)).toBe(copia);
+    // Sin portales, los reales sin coordenada siguen sin dibujarse
+    expect(posicionesEstablecimientos(db, db.municipios[base.municipio.id], unidades).sinPosicion).toBe(2);
   });
 
   it('varios locales en el mismo portal: puntos independientes, misma posición base y expansión al dibujar', () => {

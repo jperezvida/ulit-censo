@@ -6,16 +6,20 @@ import { claseDe, cortesCuantiles, rankingCalles, SECTORES, UMBRAL_CALLE, type F
 import type { Calle, Id, LngLat } from '../../domain/types';
 import { COLOR, fmtPct } from './graficos';
 import { LienzoGL, webglDisponible, type CalleMapa, type PuntoMapa, type TipMapa } from './mapaGL';
+import { Lienzo3D, NEUTRO_3D, type PiezaMapa } from './mapa3d';
+import type { Entorno3D } from '../../data/edificios';
+import { MAX_M, mezclar, piezas3D } from '../../domain/edificios3d';
 import { FUENTE_TXT, SECTOR_CORTO } from './comun';
 import { VARIABLES_DIGITALES } from '../../domain/digital';
-import { desplazamientoGrupo, esFicticio, type PosicionEstablecimiento, type ResultadoPosiciones, type TipoPosicion } from '../../domain/posiciones';
+import { desplazamientoGrupo, esFicticio, sinTipos, type PosicionEstablecimiento, type ResultadoPosiciones, type TipoPosicion } from '../../domain/posiciones';
 
 /**
- * Mapa territorial del Resumen, con dos vistas:
+ * Mapa territorial del Resumen, con tres vistas:
  * - **Por calles**: agregados por calle sobre la geometría del callejero, con cinco capas;
  * - **Por establecimientos**: un punto por local físico, coloreado por sector o vacío. La posición es la
  *   verificada, la aproximada (dibujada aparte, pendiente de validación) o, solo en datos ficticios, una
  *   ubicación simulada sobre la calle, señalada como tal (`domain/posiciones.ts`). Nada se inventa ni se guarda.
+ * - **En 3D**: los mismos locales, con la misma posición y leyenda, pintados en su edificio (`domain/edificios3d.ts`).
  * Sin geometría, el Resumen muestra la matriz calle × sector (`MatrizTerritorial`), no un mapa.
  * Mapa, rankings y matriz comparten la calle resaltada (al pasar el cursor) y la fijada (al pulsar).
  */
@@ -90,31 +94,35 @@ function Leyenda({ capa, cortes, colores }: { capa: CapaMapa; cortes: number[]; 
 }
 
 // ── Modo «Por establecimientos» ──
-export type VistaMapa = 'calles' | 'establecimientos';
-export const VISTAS: { v: VistaMapa; t: string }[] = [{ v: 'calles', t: 'Por calles' }, { v: 'establecimientos', t: 'Por establecimientos' }];
+export type VistaMapa = 'calles' | 'establecimientos' | '3d';
+export const VISTAS: { v: VistaMapa; t: string }[] = [{ v: 'calles', t: 'Por calles' }, { v: 'establecimientos', t: 'Por establecimientos' }, { v: '3d', t: 'En 3D' }];
 export type CategoriaPunto = Sector | 'Sin clasificar' | 'vacios';
 const CATEGORIAS: { k: CategoriaPunto; t: string }[] = [...SECTORES.map((s) => ({ k: s as CategoriaPunto, t: SECTOR_CORTO[s] })), { k: 'Sin clasificar', t: 'Sin clasificar' }, { k: 'vacios', t: 'Vacíos' }];
 export const categoriaPunto = (u: UnidadPanel): CategoriaPunto => (u.vacio ? 'vacios' : u.sector ?? 'Sin clasificar');
 /** Color de punto: el del sector; los vacíos, su tono; «sin clasificar», un gris visible sobre el mapa. */
 export const colorPunto = (c: CategoriaPunto) => (c === 'vacios' ? TONO_CAPA.vacios : c === 'Sin clasificar' ? '#8d97a8' : COLOR[c]);
+/** En 3D los vacíos van en magenta: su gris habitual se confundiría con los edificios sin locales. */
+const VACIO_3D = '#c2187a';
+const color3D = (c: CategoriaPunto) => (c === 'vacios' ? VACIO_3D : colorPunto(c));
 const DIGITAL_CORTO: Record<string, string> = { web: 'Web', ventaOnline: 'Venta online', googleBusiness: 'Google', respondeResenas: 'Responde reseñas', instagram: 'Instagram', facebook: 'Facebook', twitter: 'X', otrasRedes: 'Otras redes' };
 const RESP_TXT: Record<string, string> = { si: 'Sí', no: 'No', 'sin-info': 'Sin información', na: 'No aplica', pendiente: 'Pendiente' };
 const FUENTE_POS = { 'gps-campo': 'GPS de campo', catastro: 'Catastro', 'comprobacion-manual': 'comprobación manual' } as const;
 const portalTxt = (u: UnidadPanel) => (u.numero === null ? 's/n' : `${u.numero}${u.sufijo ? ` ${u.sufijo}` : ''}`);
 const nombreTxt = (u: UnidadPanel) => (u.vacio ? 'Local vacío' : u.nombre ?? 'Nombre no registrado');
 
-function LeyendaPuntos({ conteo, ocultas, onAlternar, tipos }: {
+function LeyendaPuntos({ conteo, ocultas, onAlternar, tipos, color = colorPunto }: {
+  color?: (c: CategoriaPunto) => string;
   conteo: Record<CategoriaPunto, number>; ocultas: Set<CategoriaPunto>; onAlternar: (c: CategoriaPunto) => void; tipos: Record<TipoPosicion, number>;
 }) {
   return (
     <div className="vz-mapa-leyenda" role="group" aria-label="Leyenda: categorías de establecimiento">
       {CATEGORIAS.filter((c) => conteo[c.k] > 0).map((c) => (
         <button key={c.k} className={`vz-ley-cat ${ocultas.has(c.k) ? 'off' : ''}`} aria-pressed={!ocultas.has(c.k)} onClick={() => onAlternar(c.k)} title={ocultas.has(c.k) ? 'Mostrar' : 'Ocultar'}>
-          <i className="punto" style={{ background: colorPunto(c.k) }} />{c.t}<b className="num">{fmt(conteo[c.k])}</b>
+          <i className="punto" style={{ background: color(c.k) }} />{c.t}<b className="num">{fmt(conteo[c.k])}</b>
         </button>
       ))}
-      {tipos.aproximada > 0 && <span className="vz-ley-tipo"><i className="punto hueco" />Aproximada · pendiente de validación</span>}
-      {tipos.verificada > 0 && (tipos.aproximada > 0 || tipos.simulada > 0) && <span className="vz-ley-tipo"><i className="punto" style={{ background: '#5b6678' }} />Verificada</span>}
+      {tipos.aproximada > 0 && color === colorPunto && <span className="vz-ley-tipo"><i className="punto hueco" />Aproximada · pendiente de validación</span>}
+      {tipos.verificada > 0 && color === colorPunto && (tipos.aproximada > 0 || tipos.simulada > 0) && <span className="vz-ley-tipo"><i className="punto" style={{ background: '#5b6678' }} />Verificada</span>}
     </div>
   );
 }
@@ -127,7 +135,7 @@ function FichaLocal({ db, u, p, hermanos, ficticio, onSel, onCerrar }: {
   const cat = categoriaPunto(u);
   const ver = u.localId ? db.locales[u.localId]?.coordVerificada : undefined;
   const digital = VARIABLES_DIGITALES.filter((v) => v.tipo === 'respuesta').map((v) => ({ t: DIGITAL_CORTO[v.id] ?? v.etiqueta, r: u.digital[v.id]?.respuesta })).filter((x) => x.r && x.r !== 'pendiente');
-  const posicion = p.tipo === 'verificada' && ver ? `Posición verificada · ${FUENTE_POS[ver.fuente]} (${ver.fecha})` : p.tipo === 'aproximada' ? 'Posición aproximada · pendiente de validación' : 'Ubicación simulada a partir del callejero · no es una coordenada';
+  const posicion = p.tipo === 'verificada' && ver ? `Posición verificada · ${FUENTE_POS[ver.fuente]} (${ver.fecha})` : p.tipo === 'portal' ? 'Situado en su portal según el callejero estatal de direcciones · sin comprobar en campo' : p.tipo === 'aproximada' ? 'Posición aproximada · pendiente de validación' : 'Ubicación simulada a partir del callejero · no es una coordenada';
   return (
     <div className="vz-fijada vz-ficha-local" aria-label="Establecimiento seleccionado">
       <div className="fila"><b className="esp">{nombreTxt(u)}</b><button className="vz-quitar" aria-label="Cerrar la ficha" onClick={onCerrar}><X size={14} /></button></div>
@@ -157,8 +165,8 @@ function FichaLocal({ db, u, p, hermanos, ficticio, onSel, onCerrar }: {
   );
 }
 
-export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'calles', posiciones, sobre, fijada, onSobre, onFijar, onFiltrar }: {
-  db: BaseDatos; municipioId: Id; unidades: UnidadPanel[]; capa: CapaMapa; vista?: VistaMapa; posiciones?: ResultadoPosiciones; sobre: Id | null; fijada: Id | null;
+export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'calles', posiciones, entorno, sobre, fijada, onSobre, onFijar, onFiltrar }: {
+  db: BaseDatos; municipioId: Id; unidades: UnidadPanel[]; capa: CapaMapa; vista?: VistaMapa; posiciones?: ResultadoPosiciones; /** Edificios y portales de la vista 3D: `null`, cargando. */ entorno?: Entorno3D | 'error' | null; sobre: Id | null; fijada: Id | null;
   onSobre: (id: Id | null) => void; onFijar: (id: Id | null) => void; onFiltrar: (id: Id) => void;
 }) {
   const [tip, setTip] = useState<TipMapa | null>(null);
@@ -170,7 +178,7 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
   const filas = useMemo(() => callesDelAmbito(unidades), [unidades]);
   const porCalle = useMemo(() => new Map(filas.map((f) => [f.calleId, f])), [filas]);
   const porClave = useMemo(() => new Map(unidades.map((u) => [u.clave, u])), [unidades]);
-  const modo: 'puntos' | 'calles' = vista === 'establecimientos' ? 'puntos' : 'calles';
+  const modo: 'puntos' | 'calles' = vista === 'calles' ? 'calles' : 'puntos';
   // Posiciones (calculadas sobre TODA la campaña, estables al filtrar) de las unidades visibles.
   const enMapa = useMemo(() => (modo === 'puntos' && posiciones ? posiciones.posiciones.filter((p) => porClave.has(p.clave)) : []), [modo, posiciones, porClave]);
   const conteo = useMemo(() => {
@@ -179,7 +187,7 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
     return c;
   }, [enMapa, porClave]);
   const tipos = useMemo(() => {
-    const t: Record<TipoPosicion, number> = { verificada: 0, aproximada: 0, simulada: 0 };
+    const t = sinTipos();
     for (const p of enMapa) t[p.tipo]++;
     return t;
   }, [enMapa]);
@@ -240,6 +248,23 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
     color: colorPunto(categoriaPunto(porClave.get(p.clave)!)), opacidad: opacidad(p.calleId),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [puntos, porClave, fijada]);
+  // Vista 3D: edificios de la zona (se cargan al abrirla) y una pieza por local. El reparto se calcula sobre
+  // TODA la campaña, para que no cambie al filtrar; lo filtrado u oculto queda del color del edificio.
+  const en3D = vista === '3d' && gl;
+  const listos = entorno && entorno !== 'error' ? entorno.edificios : null;
+  const piezas = useMemo(() => (en3D && listos && posiciones ? piezas3D(listos.lista, posiciones.posiciones) : []), [en3D, listos, posiciones]);
+  const piezasMapa = useMemo<PiezaMapa[]>(() => {
+    const visibles = new Map(puntos.map((p) => [p.clave, p.calleId]));
+    return piezas.map((p) => {
+      const calleId = visibles.get(p.clave);
+      if (!calleId) return { ...p, calleId: '', bajo: NEUTRO_3D, alzado: NEUTRO_3D, visible: false };
+      const cat = categoriaPunto(porClave.get(p.clave)!);
+      const c = mezclar(color3D(cat), NEUTRO_3D, fijada && calleId !== fijada ? 0.75 : 0);
+      // Planta baja con el color pleno; el resto del edificio, atenuado (más marcado en los vacíos).
+      return { ...p, calleId, bajo: c, alzado: mezclar(c, '#ffffff', cat === 'vacios' ? 0.3 : 0.62), visible: true };
+    });
+  }, [piezas, puntos, porClave, fijada]);
+  const sinEdificio = piezasMapa.filter((p) => p.visible && p.edificio === null).length;
   const centroMun = db.municipios[municipioId]?.centro ?? base[0]?.segmentos[0]?.coords[0];
   const tipFila = tip ? porCalle.get(tip.id) : undefined;
   const tipUnidad = tip?.punto ? porClave.get(tip.punto) : undefined;
@@ -253,7 +278,7 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
   const atribucion = callesOsm ? ' Callejero © colaboradores de OpenStreetMap (ODbL).' : '';
 
   if (!base.length) return null;
-  const etiqueta = modo === 'puntos' ? `Mapa por establecimientos${simuladas ? ' (ubicaciones simuladas)' : ''}` : `Mapa por calle: ${etiquetaCapa(capa)}`;
+  const etiqueta = modo === 'puntos' ? `${en3D ? 'Mapa en 3D' : 'Mapa por establecimientos'}${simuladas ? ' (ubicaciones simuladas)' : ''}` : `Mapa por calle: ${etiquetaCapa(capa)}`;
   const locales = unidades.filter((u) => u.localId).length;
   return (
     <div className="vz-mapa2">
@@ -265,8 +290,13 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
             : 'Datos ficticios situados a lo largo de su calle. No son coordenadas.'}</span>
         </div>
       )}
-      <div className="vz-mapa2-lienzo">
-        {gl && centroMun ? (
+      <div className={`vz-mapa2-lienzo ${en3D ? 'vz-3d' : ''}`}>
+        {en3D && centroMun ? (
+          <div className="vz-mapa2-gl" role="img" aria-label={etiqueta}>
+            <Lienzo3D centro={centroMun} calles={callesGL} edificios={listos?.lista ?? null} piezas={piezasMapa} fijada={fijada} puntoSel={sel?.clave ?? null} onSobre={onSobre} onTip={setTip} onPunto={setPuntoSel} />
+            {!listos && <div className="vz-mapa2-vacio" role="status">{entorno === 'error' ? 'No se han podido cargar los edificios. Vuelva a abrir la vista 3D para reintentarlo.' : 'Cargando edificios…'}</div>}
+          </div>
+        ) : gl && centroMun ? (
           <div className="vz-mapa2-gl" role="img" aria-label={etiqueta}>
             <LienzoGL centro={centroMun} calles={callesGL} puntos={puntosGL} sobre={sobre} fijada={fijada} puntoSel={sel?.clave ?? null} onSobre={onSobre} onFijar={onFijar} onTip={setTip} onPunto={setPuntoSel} />
           </div>
@@ -310,7 +340,7 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
             ))}
           </svg>
         )}
-        {modo === 'puntos' && !enMapa.length && (
+        {modo === 'puntos' && !enMapa.length && (!en3D || listos) && (
           <div className="vz-mapa2-vacio" role="note">Ningún establecimiento tiene posición verificada ni aproximada. Use la vista «Por calles».</div>
         )}
         {tip && tipUnidad ? (
@@ -327,7 +357,7 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
         )}
         <div className="vz-mapa2-leyenda">
           {modo === 'puntos'
-            ? <LeyendaPuntos conteo={conteo} ocultas={ocultas} tipos={tipos} onAlternar={(c) => setOcultas((o) => { const n = new Set(o); if (n.has(c)) n.delete(c); else n.add(c); return n; })} />
+            ? <LeyendaPuntos color={en3D ? color3D : colorPunto} conteo={conteo} ocultas={ocultas} tipos={tipos} onAlternar={(c) => setOcultas((o) => { const n = new Set(o); if (n.has(c)) n.delete(c); else n.add(c); return n; })} />
             : <Leyenda capa={capa} cortes={cortes} colores={colores} />}
         </div>
         {sel && selU ? (
@@ -350,11 +380,13 @@ export function MapaTerritorial({ db, municipioId, unidades, capa, vista = 'call
             `${fmt(enMapa.length)} de ${fmt(locales)} locales físicos en el mapa, uno por local`,
             tipos.simulada ? `${fmt(tipos.simulada)} con ubicación simulada` : '',
             tipos.verificada ? `${fmt(tipos.verificada)} con coordenadas verificadas` : '',
+            tipos.portal ? `${fmt(tipos.portal)} situados en su portal oficial` : '',
             tipos.aproximada ? `${fmt(tipos.aproximada)} aproximadas, pendientes de validación` : '',
             locales - enMapa.length ? `${fmt(locales - enMapa.length)} sin posición (no se dibujan)` : '',
             unidades.length - locales ? `${fmt(unidades.length - locales)} sin local identificado (no se dibujan)` : '',
-            enMapa.some((p) => p.enGrupo > 1) ? 'los que comparten posición se abren en corona alrededor de su portal' : '',
-          ].filter(Boolean).join(' · ') + '.' + atribucion
+            !en3D && enMapa.some((p) => p.enGrupo > 1) ? 'los que comparten posición se abren en corona alrededor de su portal' : '',
+            en3D && sinEdificio ? `${fmt(sinEdificio)} sin edificio a menos de ${MAX_M} m (pieza suelta)` : '',
+          ].filter(Boolean).join(' · ') + '.' + (en3D && listos ? ` Cada local se pinta en su edificio más cercano; si hay varios, se lo reparten (no son sus metros reales). Altura estimada en ${fmt(listos.fuente.edificios - listos.fuente.conPlantas)} de ${fmt(listos.fuente.edificios)} edificios. Edificios © colaboradores de OpenStreetMap (ODbL) e IGN (CC BY 4.0); direcciones de OpenAddresses (CC BY 4.0); vía Overture Maps.` : '') + atribucion
           : `Color: % de la calle (cuantiles de las ${fmt(aptas.length)} calles con al menos ${UMBRAL_CALLE} observados) · grosor: establecimientos.${atribucion}`}
       </p>
     </div>

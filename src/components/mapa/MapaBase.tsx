@@ -11,7 +11,7 @@ import type { LngLat } from '../../domain/types';
  * del censo se siguen dibujando sobre el fondo neutro.
  */
 export function MapaBase({
-  centro, zoom = 15, onListo, className, interactivo = true, preservarDibujo = false,
+  centro, zoom = 15, onListo, className, interactivo = true, preservarDibujo = false, inclinado,
 }: {
   centro: LngLat;
   zoom?: number;
@@ -19,6 +19,8 @@ export function MapaBase({
   className?: string;
   interactivo?: boolean;
   preservarDibujo?: boolean;
+  /** Vista inclinada (3D): permite girar e inclinar el mapa y muestra la brújula. Sin ella, el mapa es plano. */
+  inclinado?: { pitch: number; bearing: number };
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [sinBase, setSinBase] = useState(false);
@@ -37,15 +39,16 @@ export function MapaBase({
         attributionControl: { compact: true },
         interactive: interactivo,
         canvasContextAttributes: { preserveDrawingBuffer: preservarDibujo },
-        dragRotate: false,
-        pitchWithRotate: false,
+        dragRotate: !!inclinado,
+        pitchWithRotate: !!inclinado,
+        ...(inclinado && { ...inclinado, maxPitch: 70, locale: { 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar', 'NavigationControl.ResetBearing': 'Arrastre para girar; pulse para volver al norte', 'FullscreenControl.Enter': 'Pantalla completa', 'FullscreenControl.Exit': 'Salir de pantalla completa' } }),
       });
     } catch (e) {
       console.warn('Mapa no disponible', e);
       setSinBase(true);
       return;
     }
-    if (interactivo) mapa.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+    if (interactivo) mapa.addControl(new NavigationControl({ showCompass: !!inclinado, visualizePitch: !!inclinado }), 'bottom-right');
     mapa.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left');
     let errores = 0;
     mapa.on('error', () => {

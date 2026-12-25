@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DoorOpen, Globe, MapPin, Store, UtensilsCrossed } from 'lucide-react';
 import { fmt } from '../../components/ui';
 import {
@@ -9,6 +9,8 @@ import { Bloque, COLOR, Conmutador, fmtPct, Hallazgos, SinDatos } from './grafic
 import { textosOrigen, type Contexto } from './comun';
 import { CAPAS, MapaTerritorial, MatrizTerritorial, TONO_CAPA, VISTAS, type CapaMapa, type VistaMapa } from './mapa';
 import { posicionesEstablecimientos } from '../../domain/posiciones';
+import { cargarEntorno3D, hayEdificios, type Entorno3D } from '../../data/edificios';
+import { webglDisponible } from './mapaGL';
 
 const RANKINGS: { criterio: CriterioCalle; titulo: string; color: string }[] = [
   { criterio: 'Comercio', titulo: 'Comercio', color: COLOR.Comercio },
@@ -62,9 +64,30 @@ export function Resumen({ db, datos, unidades, filtros, setFiltros }: Contexto) 
   const territorio = useMemo(() => filtrar(datos.unidades, { cp: filtros.cp, calleId: filtros.calleId }), [datos.unidades, filtros.cp, filtros.calleId]);
   const ignorados = [filtros.sector && `filtro de sector «${filtros.sector}»`, filtros.franquicia && 'filtro de franquicia'].filter(Boolean) as string[];
   const conGeo = useMemo(() => Object.values(db.calles).some((c) => c.municipioId === datos.municipio.id && c.segmentos.some((s) => s.coords.length > 1)), [db.calles, datos.municipio.id]);
+  const [gl] = useState(webglDisponible);
+  const motivoVista = (v: VistaMapa) => {
+    if (v === 'calles') return undefined;
+    if (!conGeo) return 'Las calles de este ámbito no tienen geometría: no se puede situar ningún establecimiento (ni simular su ubicación).';
+    if (v === '3d' && !hayEdificios(datos.municipio.id)) return 'Este municipio todavía no tiene sus edificios incluidos en el proyecto.';
+    if (v === '3d' && !gl) return 'Este navegador no puede dibujar en 3D (WebGL no disponible).';
+    return undefined;
+  };
+  const vistas = VISTAS.map((v) => ({ ...v, motivo: motivoVista(v.v) }));
+  // Al cambiar a un municipio sin edificios se vuelve a la vista de puntos.
+  const vistaActiva: VistaMapa = !conGeo ? 'calles' : vista === '3d' && motivoVista('3d') ? 'establecimientos' : vista;
+  // Vista 3D: edificios y portales de la zona, que se cargan al abrirla.
+  const [entorno, setEntorno] = useState<Entorno3D | 'error' | null>(null);
+  const munId = datos.municipio.id;
+  useEffect(() => {
+    if (vistaActiva !== '3d') return;
+    let vivo = true;
+    setEntorno(null);
+    cargarEntorno3D(munId).then((e) => vivo && setEntorno(e), () => vivo && setEntorno('error'));
+    return () => { vivo = false; };
+  }, [vistaActiva, munId]);
+  const portales = vistaActiva === '3d' && entorno && entorno !== 'error' ? entorno.portales : undefined;
   // Posiciones de TODOS los establecimientos de la campaña (estables al filtrar); simuladas solo si son ficticios.
-  const posiciones = useMemo(() => (conGeo && vista === 'establecimientos' ? posicionesEstablecimientos(db, datos.municipio, datos.unidades) : undefined), [conGeo, vista, db, datos]);
-  const vistas = VISTAS.map((v) => (v.v === 'establecimientos' && !conGeo ? { ...v, motivo: 'Las calles de este ámbito no tienen geometría: no se puede situar ningún establecimiento (ni simular su ubicación).' } : v));
+  const posiciones = useMemo(() => (vistaActiva !== 'calles' ? posicionesEstablecimientos(db, datos.municipio, datos.unidades, portales) : undefined), [vistaActiva, db, datos, portales]);
   const clasif = textosOrigen(origenDatos(datos)).partes.find((p) => p.t === 'Clasificación');
 
   const perfil = perfilGrupos(unidades, (u) => u.sector);
@@ -100,12 +123,12 @@ export function Resumen({ db, datos, unidades, filtros, setFiltros }: Contexto) 
             <h2>{conGeo ? 'Mapa territorial' : 'Matriz territorial: calles × sector'}</h2>
             {!conGeo && <p>Sin geometría de calles fiable: no se dibuja un mapa.</p>}
           </div>
-          <div className="vz-bloque-acc"><Conmutador etiqueta="Vista del mapa" valor={conGeo ? vista : 'calles'} opciones={vistas} onCambio={setVista} /></div>
+          <div className="vz-bloque-acc"><Conmutador etiqueta="Vista del mapa" valor={vistaActiva} opciones={vistas} onCambio={setVista} /></div>
         </header>
         {conGeo && vista === 'calles' && <div className="vz-mapa-capas"><Conmutador etiqueta="Capa del mapa" valor={capa} opciones={CAPAS} onCambio={setCapa} /></div>}
         {ignorados.length > 0 && <p className="vz-nota-filtro">El {ignorados.join(' y el ')} no se aplican al mapa ni a los rankings: comparan los cuatro grupos (los vacíos no tienen sector ni franquicia).</p>}
         {conGeo
-          ? <MapaTerritorial db={db} municipioId={datos.municipio.id} unidades={territorio} capa={capa} vista={vista} posiciones={posiciones} {...vinculo} onFiltrar={(id) => { setFijada(null); setFiltros({ ...filtros, calleId: id }); }} />
+          ? <MapaTerritorial db={db} municipioId={datos.municipio.id} unidades={territorio} capa={capa} vista={vistaActiva} posiciones={posiciones} entorno={entorno} {...vinculo} onFiltrar={(id) => { setFijada(null); setFiltros({ ...filtros, calleId: id }); }} />
           : <MatrizTerritorial unidades={territorio} {...vinculo} />}
       </section>
 

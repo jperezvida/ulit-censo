@@ -90,12 +90,13 @@ Los establecimientos de Oficina coinciden con `filasOficina` (prueba), así que 
 
 ## 6. Mapas, ámbitos e identificadores
 
-- **No se inventan coordenadas.** El mapa del Resumen tiene un selector **«Vista del mapa»** con dos modos:
+- **No se inventan coordenadas.** El mapa del Resumen tiene un selector **«Vista del mapa»** con tres modos:
   - **Por calles** (por defecto): el sistema agregado con sus cinco capas, sin cambios. Se mantiene como alternativa aunque una parte de los establecimientos tenga coordenadas.
   - **Por establecimientos**: un punto por **local físico** observado, coloreado por comercio, servicios, hostelería, sin clasificar o vacío, con una leyenda que oculta o muestra cada categoría. La posición se calcula en `src/domain/posiciones.ts`, con tres tipos que nunca se mezclan:
     - **verificada**: el local tiene `coord` con `coordVerificada` (GPS de campo, catastro o comprobación manual, con fecha). Prevalece siempre. Punto relleno.
     - **aproximada**: datos no ficticios con `coord` sin verificar (p. ej., situada sobre la calle al importar o registrada a mano). Anillo hueco, «pendiente de validación». El cuadro de mando **no la confirma nunca**: no escribe `coordVerificada`.
     - **simulada**: solo en **datos ficticios** (municipio de demostración o local o negocio con procedencia `simulado`) y solo sobre la **geometría existente** de la calle. Los portales pares van a una acera y los impares a la otra, repartidos a lo largo de la calle por orden de número; los «s/n» se sitúan con un hash del portal. Es **reproducible**, se calcula al dibujar y **no se guarda** en el local. Lo señalan una banda visible, «**Ubicaciones simuladas** · no son coordenadas», encima del mapa y la ficha de cada punto. Las coordenadas interpoladas que trae la semilla de demostración no se usan.
+  - **En 3D**: los mismos locales pintados en su edificio. Ver [VISTA-3D.md](VISTA-3D.md).
   - Sin ninguna de las tres, el local no se dibuja; la nota del mapa cuenta los locales sin posición y las observaciones sin local identificado, que no son locales físicos.
   - **Mismo portal:** varios locales en la misma calle y número siguen siendo locales independientes, cada uno con su punto. Si coinciden en posición, se **abren en corona** a una distancia fija en pantalla alrededor de un ancla (se recalcula con el zoom), con radios hasta ella. La ficha enumera los demás locales del portal y permite abrirlos.
   - **Ficha al pulsar un punto:** nombre del negocio («Local vacío» o «Nombre no registrado» si no consta), calle y número, tipo de posición, estado, sector (y segundo nivel, con su fuente), franquicia, presencia digital con respuesta Sí/No/sin información y fachada si consta. No muestra cadena, descripciones ni observaciones libres.

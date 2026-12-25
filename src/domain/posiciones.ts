@@ -1,23 +1,28 @@
 import type { BaseDatos } from './db';
 import { desplazarPerpendicular, longitudLinea, puntoEnLinea } from './geo';
 import type { UnidadPanel } from './panel';
+import { buscarPortal, type Portales } from './portales';
 import type { Calle, Id, LngLat, Municipio } from './types';
 
 /**
  * Posiciones de los establecimientos para el mapa «Por establecimientos» del cuadro de mando.
  * Un punto por LOCAL FÍSICO observado; nunca se fusionan locales, aunque compartan portal.
  *
- * Tres tipos de posición, siempre distinguibles y nunca mezclados:
+ * Cuatro tipos de posición, siempre distinguibles y nunca mezclados:
  * - **verificada**: el local tiene `coord` con `coordVerificada` (GPS de campo, catastro o comprobación manual);
  * - **aproximada**: datos reales con `coord` SIN verificar (p. ej., situada sobre la calle al importar).
  *   Se dibuja diferenciada y queda pendiente de validación: aquí no se confirma nada;
+ * - **portal**: datos reales sin posición verificada, situados en el portal de su calle y número según el
+ *   conjunto estatal de direcciones (`portales.ts`). Solo si se pasan los portales (hoy, en la vista 3D). Se
+ *   calcula al dibujar y NO se guarda. Si falta ese número y se usa el más próximo, es **aproximada**;
  * - **simulada**: SOLO en datos ficticios (escenario de demostración o locales simulados) y SOLO sobre la
  *   geometría existente de la calle. Se genera al calcular, de forma reproducible, y NO se guarda en el
  *   local: no es una coordenada.
- * Sin ninguna de las tres, el local no se dibuja (se cuenta como «sin posición»).
+ * Sin ninguna de ellas, el local no se dibuja (se cuenta como «sin posición»).
  */
 
-export type TipoPosicion = 'verificada' | 'aproximada' | 'simulada';
+export type TipoPosicion = 'verificada' | 'portal' | 'aproximada' | 'simulada';
+export const sinTipos = (): Record<TipoPosicion, number> => ({ verificada: 0, portal: 0, aproximada: 0, simulada: 0 });
 
 export interface PosicionEstablecimiento {
   clave: string;
@@ -149,14 +154,15 @@ const redondear = (p: LngLat): LngLat => [Math.round(p[0] * 1e7) / 1e7, Math.rou
  * Calcula las posiciones de las unidades. Para que sean estables al filtrar, pásense TODAS las unidades de la
  * campaña y fíltrese después al dibujar. No modifica la base de datos.
  */
-export function posicionesEstablecimientos(db: BaseDatos, municipio: Municipio, unidades: UnidadPanel[]): ResultadoPosiciones {
+export function posicionesEstablecimientos(db: BaseDatos, municipio: Municipio, unidades: UnidadPanel[], portales?: Portales): ResultadoPosiciones {
   const conLocal = unidades.filter((u) => u.localId);
-  const porTipo: Record<TipoPosicion, number> = { verificada: 0, aproximada: 0, simulada: 0 };
+  const porTipo = sinTipos();
   const posiciones: PosicionEstablecimiento[] = [];
 
   // Portales ficticios a simular, por calle (solo calles con geometría).
   const aSimular = new Map<Id, Map<string, { clave: string; numero: number | null; sufijo?: string }>>();
   const tipoDe = new Map<string, TipoPosicion>();
+  const dePortal = new Map<string, LngLat>();
   for (const u of conLocal) {
     const l = db.locales[u.localId!];
     if (l?.coord && l.coordVerificada) tipoDe.set(u.clave, 'verificada');
@@ -167,7 +173,11 @@ export function posicionesEstablecimientos(db: BaseDatos, municipio: Municipio, 
       if (!aSimular.has(u.calleId)) aSimular.set(u.calleId, new Map());
       aSimular.get(u.calleId)!.set(k, { clave: k, numero: u.numero, sufijo: u.sufijo });
       tipoDe.set(u.clave, 'simulada');
-    } else if (l?.coord) tipoDe.set(u.clave, 'aproximada');
+    } else {
+      const p = portales && db.calles[u.calleId] ? buscarPortal(portales, db.calles[u.calleId], u.numero, u.sufijo) : undefined;
+      if (p && (p.exacta || !l?.coord)) { dePortal.set(u.clave, p.coord); tipoDe.set(u.clave, p.exacta ? 'portal' : 'aproximada'); }
+      else if (l?.coord) tipoDe.set(u.clave, 'aproximada');
+    }
   }
   const simuladas = new Map<string, LngLat>();
   for (const [calleId, ps] of aSimular) for (const [k, p] of simularCalle(db.calles[calleId], [...ps.values()])) simuladas.set(k, p);
@@ -176,7 +186,7 @@ export function posicionesEstablecimientos(db: BaseDatos, municipio: Municipio, 
     const tipo = tipoDe.get(u.clave);
     if (!tipo) continue;
     const portal = clavePortal(u);
-    const coord = tipo === 'simulada' ? simuladas.get(portal) : db.locales[u.localId!].coord;
+    const coord = tipo === 'simulada' ? simuladas.get(portal) : dePortal.get(u.clave) ?? db.locales[u.localId!].coord;
     if (!coord) { tipoDe.delete(u.clave); continue; }
     posiciones.push({ clave: u.clave, localId: u.localId!, calleId: u.calleId, coord, tipo, portal, grupo: '', enGrupo: 1, indiceEnGrupo: 0 });
     porTipo[tipo]++;
