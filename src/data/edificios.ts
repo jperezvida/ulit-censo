@@ -1,5 +1,6 @@
 import { leerEdificios, type Edificios } from '../domain/edificios3d';
 import { leerPortales, type Portales } from '../domain/portales';
+import { municipioDeEspacio } from '../domain/espacios';
 import type { Id } from '../domain/types';
 import { MEDINA } from './callejero';
 
@@ -7,8 +8,12 @@ import { MEDINA } from './callejero';
  * Instantáneas para la vista 3D (`scripts/overture/edificios.py` y `portales.py`). Para otro municipio basta con
  * generar las suyas y añadirlas aquí: sin ellas, la vista 3D aparece deshabilitada.
  */
+const DE_MEDINA = { edificios: './data/medina-edificios.json', portales: './data/medina-portales.json' };
+/** Medina tiene un identificador en la demostración y otro en cada espacio (ensayo y real). */
 const INSTANTANEAS: Record<Id, { edificios: string; portales: string }> = {
-  [MEDINA.id]: { edificios: './data/medina-edificios.json', portales: './data/medina-portales.json' },
+  [MEDINA.id]: DE_MEDINA,
+  [municipioDeEspacio('ensayo')]: DE_MEDINA,
+  [municipioDeEspacio('real')]: DE_MEDINA,
 };
 export interface Entorno3D { edificios: Edificios; portales: Portales }
 
