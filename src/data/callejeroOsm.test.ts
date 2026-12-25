@@ -83,7 +83,7 @@ describe('Demostración sobre trazados con forma OSM · negocios ficticios', () 
     const r = posicionesEstablecimientos(db, d.municipio, d.unidades);
     // Un punto por local; por portal, tantos puntos como locales censados en él
     expect(r.posiciones).toHaveLength(d.unidades.filter((u) => u.localId).length);
-    expect(r.porTipo).toEqual({ verificada: 0, aproximada: 0, simulada: r.posiciones.length });
+    expect(r.porTipo).toEqual({ verificada: 0, portal: 0, aproximada: 0, simulada: r.posiciones.length });
     const porPortalU = new Map<string, number>();
     for (const u of d.unidades) porPortalU.set(clavePortal(u), (porPortalU.get(clavePortal(u)) ?? 0) + 1);
     const porPortalP = new Map<string, number>();

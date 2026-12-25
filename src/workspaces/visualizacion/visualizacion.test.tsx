@@ -303,6 +303,15 @@ describe('C1d-B · Dashboard', () => {
     expect(screen.queryByRole('note', { name: 'Ubicaciones simuladas' })).toBeNull();
   });
 
+  it('la vista 3D se ofrece y, si el navegador no puede dibujarla, lo explica y no rompe el mapa', () => {
+    montar();
+    const vistas = screen.getByRole('group', { name: 'Vista del mapa' });
+    const b = within(vistas).getByRole('button', { name: 'En 3D' });
+    expect(b).toBeDisabled(); // jsdom no tiene WebGL
+    expect(b).toHaveAttribute('title', expect.stringMatching(/WebGL no disponible/));
+    expect(within(vistas).getByRole('button', { name: 'Por calles' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('callejero con forma OSM: calles atribuidas (ODbL) y negocios, portales y ubicaciones señalados como ficticios', () => {
     const antes = useStore.getState();
     const calles = (validarInstantanea(instantaneaSintetica()) as { calles: Calle[] }).calles;
