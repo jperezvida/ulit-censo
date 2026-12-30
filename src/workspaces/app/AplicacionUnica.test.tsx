@@ -9,20 +9,26 @@ const servidor = vi.hoisted(() => ({
   denegar: false,
   logins: 0,
   lecturas: 0,
+  censos: null as unknown,
+  salidas: [] as unknown[],
+  falloSalida: null as { message: string } | null,
+  leidos: [] as string[],
 }));
 
 vi.mock('../../store/clienteSupabase', () => {
   const cliente = { auth: {
     getSession: async () => ({ data: { session: servidor.sesion ? { user: { id: 'usuario-institucional' } } : null }, error: null }),
     signInWithPassword: async () => { servidor.logins++; servidor.sesion = true; return { error: null }; },
+    signOut: async (opciones?: unknown) => { servidor.salidas.push(opciones); return { error: servidor.falloSalida }; },
   },
     rpc: (_nombre: string) => {
       // La infraestructura de prueba representa un servidor anterior sin RPC
       // paginada: la aplicación debe caer a la lectura existente de forma segura.
+      if (_nombre === 'ulit_censo_capacidad_censos') return Promise.resolve({ data: servidor.censos, error: null });
       const esAcceso = _nombre === 'ulit_censo_mis_espacios';
       const p = Promise.resolve({
-        data: esAcceso ? [{ espacio_id: 'real-medina-del-campo-2026', tipo: 'real', version: 4,
-          rol: 'administrador', persona_id: 'coordinacion', escritura_habilitada: false }] : null,
+        data: esAcceso ? ['real-medina-del-campo-2026', 'real-municipio-47186'].map((espacio_id) => ({ espacio_id, tipo: 'real', version: 4,
+          rol: 'administrador', persona_id: 'coordinacion', escritura_habilitada: false })) : null,
         error: esAcceso ? null : { code: 'PGRST202', message: 'No instalada' },
       });
       return Object.assign(p, { abortSignal: () => p });
@@ -32,7 +38,9 @@ vi.mock('../../store/clienteSupabase', () => {
 });
 vi.mock('../../store/almacenSupabase', () => ({
   AlmacenSupabase: class {
+    constructor(_c: unknown, private espacio: string) {}
     async leer() {
+      servidor.leidos.push(this.espacio);
       servidor.lecturas++;
       if (servidor.denegar) throw Error('Supabase deniega el acceso');
       const db = baseVacia();
@@ -68,7 +76,7 @@ const montar = () => render(<MemoryRouter initialEntries={['/campanas']}>
   <Routes><Route element={<AplicacionUnica />}><Route path="/campanas" element={<PantallaAutentica/>}/></Route></Routes>
 </MemoryRouter>);
 
-beforeEach(() => { servidor.sesion=true; servidor.denegar=false; servidor.logins=0; servidor.lecturas=0; });
+beforeEach(() => { localStorage.clear(); servidor.censos=null; servidor.salidas=[]; servidor.falloSalida=null; servidor.leidos=[]; servidor.sesion=true; servidor.denegar=false; servidor.logins=0; servidor.lecturas=0; });
 
 describe('Una sola aplicación completa, nunca demo ni pantalla auxiliar', () => {
   it('muestra campañas auténticas en las rutas originales y permite elegir campaña en consulta', async () => {
@@ -123,5 +131,28 @@ describe('Una sola aplicación completa, nunca demo ni pantalla auxiliar', () =>
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Supabase deniega el acceso'));
     expect(screen.queryByText('Histórico real 2025')).toBeNull();
     expect(screen.queryByText('Censo real 2026')).toBeNull();
+  });
+
+  const MEDINA = { id: 'real-medina-del-campo-2026', nombre: 'Medina del Campo', version: 4, rol: 'administrador', personaId: 'coordinacion', gestionCensos: false };
+  const VALLADOLID = { id: 'real-municipio-47186', nombre: 'Valladolid', version: 1, rol: 'administrador', personaId: 'coordinacion', gestionCensos: true };
+
+  it('un municipio con el alta a medias no bloquea la entrada aunque fuera el último abierto', async () => {
+    localStorage.setItem('ulit-censo:espacio', VALLADOLID.id);
+    servidor.censos = { reglas: 23, puedeCrear: true, espacios: [MEDINA, VALLADOLID] };
+    montar();
+    await waitFor(() => expect(screen.getByText('Censo real 2026')).toBeInTheDocument());
+    expect(servidor.leidos).toEqual([MEDINA.id]);
+  });
+
+  it('si el censo no se puede leer, ofrece otro municipio y cerrar sesión', async () => {
+    servidor.denegar = true;
+    servidor.censos = { reglas: 23, puedeCrear: true, espacios: [MEDINA, { ...VALLADOLID, version: 3 }] };
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir Valladolid' }));
+    await waitFor(() => expect(servidor.leidos).toEqual([MEDINA.id, VALLADOLID.id]));
+    servidor.falloSalida = { message: 'sin red' };
+    fireEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No se ha podido cerrar la sesión'));
+    expect(servidor.salidas).toEqual([{ scope: 'local' }]); // no expulsa al móvil que está en la calle
   });
 });

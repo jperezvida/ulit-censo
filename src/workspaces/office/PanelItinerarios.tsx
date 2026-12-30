@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, BadgeCheck, Check, ClipboardCheck, Clock, Globe, Lock, Search, Store, Tags } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { ESTADO_OFICINA_TXT } from '../../domain/bloqueo';
-import type { Contador, ResumenItinerario } from '../../domain/oficina';
+import { pasosItinerario, type Contador, type FaseOficina, type PasoOficina, type ResumenItinerario } from '../../domain/oficina';
 import { auditarRevisionGeneral } from '../../domain/revisionGeneral';
 import { Sim, fmt, fmtFecha } from '../../components/ui';
 import { useResumenes } from './contextoOficina';
@@ -57,13 +57,10 @@ export default function PanelItinerarios() {
   );
 }
 
-type Fase = 'campo' | 'revision' | 'categorizacion' | 'digital' | 'franquicias';
-interface PasoItinerario {
-  fase: Fase;
-  titulo: string;
-  icono: React.ReactNode;
-  c: Contador;
-  hechos: string;
+const ICONO: Record<FaseOficina, React.ReactNode> = {
+  campo: <Store size={16} />, revision: <ClipboardCheck size={16} />, categorizacion: <Tags size={16} />, digital: <Globe size={16} />, franquicias: <BadgeCheck size={16} />,
+};
+interface PasoItinerario extends PasoOficina {
   abrir?: () => void;
   /** No se puede empezar hasta terminar la Revisión general. */
   espera?: boolean;
@@ -78,7 +75,7 @@ function Paso({ p, siguiente }: { p: PasoItinerario; siguiente: boolean }) {
       <button className={`itp fase-${p.fase}${siguiente ? ' siguiente' : ''}`} onClick={p.abrir} disabled={!p.abrir}
         aria-label={`${p.titulo}: ${p.c.hechos} ${p.hechos}, ${p.c.pendientes} pendientes${p.espera ? '; antes hay que terminar la Revisión general' : ''}`}
         title={p.espera ? 'Antes hay que terminar la Revisión general' : `${fmt(p.c.hechos)} de ${fmt(total)} ${p.hechos}`}>
-        <span className="itp-icono" aria-hidden="true">{p.icono}</span>
+        <span className="itp-icono" aria-hidden="true">{ICONO[p.fase]}</span>
         <span className="itp-titulo">{p.titulo}</span>
         <span className="itp-estado">
           {total === 0 ? <span className="muted">Sin datos</span>
@@ -96,13 +93,14 @@ function TarjetaItinerario({ r, quien, onAbrir, onRevisar, onCategorizarIT1, onF
   const espera = (c: Contador) => !!r.revisionBloquea && c.hechos === 0 && c.pendientes > 0;
   const tarea = (t: string) => () => onAbrir(`?tarea=${t}&filtro=pendientes`);
   // Con Excel incorporado se trabaja por fila; el seguimiento por local queda en «Más detalles».
-  const pasos: PasoItinerario[] = [
-    { fase: 'campo', titulo: 'Trabajo de campo', icono: <Store size={16} />, c: r.campo, hechos: 'registrados', abrir: r.campo.pendientes ? () => onAbrir('?tarea=todos&filtro=sin-visitar') : undefined },
-    ...(r.revisionGeneral ? [{ fase: 'revision' as const, titulo: 'Revisión general', icono: <ClipboardCheck size={16} />, c: r.revisionGeneral, hechos: 'correctas', abrir: onRevisar }] : []),
-    { fase: 'categorizacion', titulo: 'Categorización', icono: <Tags size={16} />, c: r.categorizacionExcel ?? r.categorizacion, hechos: 'revisados', abrir: r.categorizacionExcel ? onCategorizarIT1 : tarea('categorizacion'), espera: !!r.categorizacionExcel && espera(r.categorizacionExcel) },
-    { fase: 'digital', titulo: 'Presencia digital', icono: <Globe size={16} />, c: r.digitalExcel ?? r.digital, hechos: 'revisados', abrir: r.digitalExcel ? onRadarDigitalIT1 : tarea('digital') },
-    { fase: 'franquicias', titulo: 'Franquicias', icono: <BadgeCheck size={16} />, c: r.franquiciasExcel ?? r.franquicias, hechos: 'revisados', abrir: r.franquiciasExcel ? onFranquiciaIT1 : tarea('franquicias'), espera: !!r.franquiciasExcel && espera(r.franquiciasExcel) },
-  ];
+  const acciones: Record<FaseOficina, Pick<PasoItinerario, 'abrir' | 'espera'>> = {
+    campo: { abrir: r.campo.pendientes ? () => onAbrir('?tarea=todos&filtro=sin-visitar') : undefined },
+    revision: { abrir: onRevisar },
+    categorizacion: { abrir: r.categorizacionExcel ? onCategorizarIT1 : tarea('categorizacion'), espera: !!r.categorizacionExcel && espera(r.categorizacionExcel) },
+    digital: { abrir: r.digitalExcel ? onRadarDigitalIT1 : tarea('digital') },
+    franquicias: { abrir: r.franquiciasExcel ? onFranquiciaIT1 : tarea('franquicias'), espera: !!r.franquiciasExcel && espera(r.franquiciasExcel) },
+  };
+  const pasos: PasoItinerario[] = pasosItinerario(r).map((p) => ({ ...p, ...acciones[p.fase] }));
   const siguiente = pasos.find((p) => p.c.pendientes > 0 && p.abrir);
   const porLocal = [
     r.categorizacionExcel && { t: 'Categoría', c: r.categorizacion, tarea: 'categorizacion' },

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, ChevronDown, Database, FolderKanban, Footprints, Inbox, Map, PieChart, ShieldCheck, Smartphone } from 'lucide-react';
+import { BarChart3, ChevronDown, Database, FolderKanban, Footprints, Inbox, LogOut, Map, PieChart, ShieldCheck } from 'lucide-react';
 import { useContexto, useFichaLocal } from '../store/contexto';
 import { useFuenteOficina } from '../store/fuenteOficina';
+import { tieneCenso } from '../store/censosReal';
 import { FichaLocal } from '../workspaces/local/FichaLocal';
 
 const AREAS = [
@@ -23,8 +24,12 @@ export function Shell() {
   const nav = useNavigate();
   const [menu, setMenu] = useState(false);
   const areas = AREAS.filter((a) => a.to !== '/oficina' || !fuente?.gestionCensos);
-  const otros = fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && e.version > 0) ?? [];
+  const otros = fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && tieneCenso(e)) ?? [];
   const admin = fuente?.roles.includes('administrador') ?? false;
+  const avisar = (e: unknown) => window.alert(e instanceof Error ? e.message : String(e));
+  const salir = () => {
+    if (window.confirm('¿Cerrar la sesión en este dispositivo? Lo guardado en él no se borra.')) void fuente?.salir?.().catch(avisar);
+  };
 
   return <div className="shell">
     <header className="barra-sup">
@@ -49,14 +54,14 @@ export function Shell() {
           {otros.length > 0 && <div className="menu-grupo">
             <div className="rotulo sin-linea">Otros municipios</div>
             {otros.map((e) => <button key={e.id} className="menu-item"
-              onClick={() => { setMenu(false); void fuente?.elegirEspacio?.(e.id).catch((x) => window.alert(x instanceof Error ? x.message : String(x))); }}>
+              onClick={() => { setMenu(false); void fuente?.elegirEspacio?.(e.id).catch(avisar); }}>
               <span>{e.nombre}</span></button>)}
           </div>}
           <div className="menu-nota muted">{campanas.length} campañas en {municipio.nombre}</div>
         </div>}
       </div>
       <nav className="espacios" aria-label="Espacios de trabajo">
-        {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>`espacio ${isActive?'on':''}`}>
+        {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} title={txt} className={({isActive})=>`espacio ${isActive?'on':''}`}>
           <I size={16}/><span>{txt}</span>
         </NavLink>)}
       </nav>
@@ -64,12 +69,12 @@ export function Shell() {
         <span className="mono ocultar-m version-app" title={`Versión en ejecución: commit ${import.meta.env.VITE_COMMIT??'?'}`}>
           v {String(import.meta.env.VITE_COMMIT??'').slice(0,7)}
         </span>
-        <span className="chip real sim-global" title="Datos auténticos de Supabase, escritura ordinaria bloqueada">
-          Datos reales · consulta
+        <span className="chip real sim-global" title="Datos auténticos del censo. Cada cambio se guarda con su propia operación.">
+          Datos reales
         </span>
         {admin && <button className="btn s oscuro-borde" onClick={() => nav('/administracion')} title="Administración y respaldos (en esta aplicación)" aria-label="Administración y respaldos">
           <ShieldCheck size={16}/></button>}
-        <span className="btn s oscuro-borde" aria-disabled="true" title="Campo móvil: aún no habilitado con datos reales"><Smartphone size={16}/></span>
+        {fuente?.salir && <button className="btn s oscuro-borde" onClick={salir} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={16}/></button>}
       </div>
     </header>
     {!!fuente?.estadoColaCategoriaIT1?.pendientes.length && (

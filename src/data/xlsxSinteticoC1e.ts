@@ -1,4 +1,3 @@
-import ExcelJS from 'exceljs';
 import { unzipSync, zipSync } from 'fflate';
 import { PERFIL_CENSO_27 } from '../domain/xlsx/perfilesImportacion';
 import { claveCalle } from '../domain/text';
@@ -204,6 +203,7 @@ export async function libroSinteticoC1e(calles: Calle[]): Promise<Uint8Array> {
     });
   }
 
+  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   const fijo = new Date(Date.UTC(2026, 9, 23));
   Object.assign(wb, {

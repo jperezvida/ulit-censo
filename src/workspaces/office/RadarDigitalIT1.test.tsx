@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { baseVacia } from '../../domain/db';
-import { FuenteOficinaContext } from '../../store/fuenteOficina';
+import { FuenteOficinaContext, type FuenteOficina } from '../../store/fuenteOficina';
 import RadarDigitalIT1 from './RadarDigitalIT1';
 import { pulsarAlPintar } from '../../test-pulsar-al-pintar';
 import { capacidadDigitalReal, guardarDigitalReal, rectificarDigitalReal, type CambioDigitalReal } from '../../store/revisionDigitalReal';
@@ -479,10 +479,10 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
   const identidad=(i:number)=>({nombre:'Comercio ficticio '+i,direccion:'Calle Inventada',numero:'4'});
   const revision=(i:number,decisiones:CambioDigitalReal['revision']['decisiones'],extra={})=>({id:'reg'+i,registroId:'reg'+i,campanaId:'c26',
     identidad:identidad(i),decisiones,porId:'revisor',fecha:'2026-12-03T10:00:00Z',...extra});
-  function Real({aplicar=vi.fn()}:{aplicar?:(c:CambioDigitalReal)=>void}={}){
+  function Real({aplicar=vi.fn(),cola}:{aplicar?:(c:CambioDigitalReal)=>void;cola?:FuenteOficina['estadoColaCategoriaIT1']}={}){
     return <FuenteOficinaContext.Provider value={{
       db,campanaId:'c26',personaId:'revisor',roles:['coordinador'],soloLectura:true,
-      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,
+      aplicar:()=>{throw Error('No se admite escritura general');},versionReal:20,aplicarRevisionDigitalReal:aplicar,estadoColaCategoriaIT1:cola,
     }}><MemoryRouter><RadarDigitalIT1/></MemoryRouter></FuenteOficinaContext.Provider>;
   }
   const filaCampo=(n:number)=>within(foco()).getAllByRole('row')[n];
@@ -694,6 +694,20 @@ describe('Radar Digital · guardado oficial ágil (0018/0019)',()=>{
     await waitFor(()=>expect(aplicar).toHaveBeenCalledWith(cambio));
     expect(rectificarDigitalReal).toHaveBeenCalledWith('reg1',20,identidad(1),'web',{valor:'no'},'La web era de un homónimo');
     expect(guardarDigitalReal).not.toHaveBeenCalled();
+  });
+
+  it('no rectifica mientras otra revisión está guardando: comparten la versión del censo',async()=>{
+    vi.mocked(capacidadDigitalReal).mockResolvedValue(V2);
+    vi.mocked(rectificarDigitalReal).mockClear();
+    db.revisionesDigitalRegistros={reg1:revision(1,{web:{valor:'si',url:'https://a-ficticia.es/'}})};
+    render(<Real cola={{pendientes:[{}],error:''} as unknown as FuenteOficina['estadoColaCategoriaIT1']}/>);
+    fireEvent.click(await within(filaCampo(1)).findByRole('button',{name:'Web oficial: rectificar la decisión oficial'}));
+    const form=screen.getByRole('form',{name:'Rectificar Web oficial'});
+    fireEvent.change(within(form).getByRole('textbox'),{target:{value:'La web era de un homónimo'}});
+    fireEvent.click(within(form).getByRole('button',{name:'Guardar rectificación'}));
+    await waitFor(()=>expect(screen.getByText(/Termina primero los guardados pendientes/)).toBeInTheDocument());
+    expect(rectificarDigitalReal).not.toHaveBeenCalled();
+    expect(screen.getByRole('form',{name:'Rectificar Web oficial'})).toBeInTheDocument();
   });
 });
 

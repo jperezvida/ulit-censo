@@ -6,7 +6,7 @@ import { clienteServidor } from '../../store/clienteSupabase';
 import { AlmacenSupabase, aplicarCambios } from '../../store/almacenSupabase';
 import { conTiempoMaximo } from '../../store/conTiempoMaximo';
 import { ESPACIO_MEDINA, leerEspacioPaginado, LecturaPaginadaNoDisponible } from '../../store/lecturaPaginada';
-import { consultarCensos, type CapacidadCensos } from '../../store/censosReal';
+import { consultarCensos, tieneCenso, type CapacidadCensos } from '../../store/censosReal';
 import type { CambioDigitalReal } from '../../store/revisionDigitalReal';
 import type { CambioRevisionGeneralReal } from '../../store/revisionGeneralReal';
 import { guardarCategoriaIT1, type CambioCategoriaIT1 } from '../../store/categoriaIT1Real';
@@ -53,23 +53,22 @@ export default function AplicacionUnica() {
   const colaFranquiciaRef = useRef<ReturnType<typeof crearColaFranquiciaIT1> | null>(null);
   const [estadoColaFranquiciaIT1, setEstadoColaFranquiciaIT1] = useState<EstadoColaFranquiciaIT1>({ pendientes:[], error:'' });
 
+  const hayPendientes = useCallback(() => !!colaCategoriaRef.current?.consultar().pendientes.length ||
+    !!colaFranquiciaRef.current?.consultar().pendientes.length, []);
+
   // No permitir cerrar o recargar la pestaña con operaciones todavía sin verificar.
   useEffect(() => {
     const aviso = (event: BeforeUnloadEvent) => {
-      if (!colaCategoriaRef.current?.consultar().pendientes.length &&
-          !colaFranquiciaRef.current?.consultar().pendientes.length) return;
+      if (!hayPendientes()) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', aviso);
     return () => window.removeEventListener('beforeunload', aviso);
-  }, []);
+  }, [hayPendientes]);
 
   const recargar = useCallback(async () => {
-    if (colaCategoriaRef.current?.consultar().pendientes.length ||
-        colaFranquiciaRef.current?.consultar().pendientes.length) {
-      throw new Error('Hay decisiones pendientes de guardar. No recargues hasta confirmarlas.');
-    }
+    if (hayPendientes()) throw new Error('Hay decisiones pendientes de guardar. No recargues hasta confirmarlas.');
     const cliente = clienteServidor();
     if (!cliente) throw new Error('No está configurada la conexión institucional a Supabase.');
     setFaseCarga('Comprobando sesión segura…');
@@ -83,8 +82,10 @@ export default function AplicacionUnica() {
     // Sin la migración 0023 (o si no responde) devuelve null y la aplicación sigue como siempre.
     const capacidad = await consultarCensos(cliente);
     setCensos(capacidad);
-    if (capacidad?.espacios.length && !capacidad.espacios.some((e) => e.id === espacioRef.current)) {
-      espacioRef.current = (capacidad.espacios.find((e) => e.id === ESPACIO_MEDINA) ?? capacidad.espacios[0]).id;
+    // Un municipio con el alta a medias todavía no tiene censo que abrir: se termina desde «Añadir municipio».
+    const abribles = capacidad?.espacios.filter(tieneCenso) ?? [];
+    if (abribles.length && !abribles.some((e) => e.id === espacioRef.current)) {
+      espacioRef.current = (abribles.find((e) => e.id === ESPACIO_MEDINA) ?? abribles[0]).id;
     }
     const espacioId = espacioRef.current;
     const medina = espacioId === ESPACIO_MEDINA;
@@ -111,10 +112,11 @@ export default function AplicacionUnica() {
         !['administrador','coordinador','revisor','investigador'].includes(info.rol)) {
       throw new Error('La cuenta no tiene acceso a un espacio auténtico verificable.');
     }
+    if (!Object.keys(db.campanas).length) throw new Error('Este municipio todavía no tiene ningún censo.');
     colaCategoriaRef.current?.sincronizarVersion(info.version);
     colaFranquiciaRef.current?.sincronizarVersion(info.version);
     setLectura({ db, rol: info.rol as Rol, personaId: info.personaId, version: info.version });
-  }, []);
+  }, [hayPendientes]);
 
   useEffect(() => {
     let vigente = true;
@@ -149,8 +151,7 @@ export default function AplicacionUnica() {
 
   /** Abre otro municipio. Si falla, se vuelve al anterior con «Comprobar acceso de nuevo». */
   const elegirEspacio = useCallback(async (id: string) => {
-    if (colaCategoriaRef.current?.consultar().pendientes.length || colaFranquiciaRef.current?.consultar().pendientes.length)
-      throw new Error('Hay decisiones pendientes de guardar. Espera a que terminen antes de cambiar de municipio.');
+    if (hayPendientes()) throw new Error('Hay decisiones pendientes de guardar. Espera a que terminen antes de cambiar de municipio.');
     const anterior = espacioRef.current;
     // Las colas guardan la versión del espacio anterior: no pueden pasar al nuevo.
     colaCategoriaRef.current = null; colaFranquiciaRef.current = null;
@@ -161,7 +162,16 @@ export default function AplicacionUnica() {
       try { localStorage.setItem(CLAVE_ESPACIO, espacioRef.current); } catch { /* sin almacenamiento: solo no se recuerda */ }
     } catch (e) { espacioRef.current = anterior; setError(e instanceof Error ? e.message : String(e)); }
     finally { setCargando(false); }
-  }, [recargar]);
+  }, [recargar, hayPendientes]);
+
+  /** Cierra la sesión y descarta de la memoria lo leído. Lo guardado en este dispositivo (calle, borradores) no se borra. */
+  const salir = useCallback(async () => {
+    if (hayPendientes()) throw new Error('Hay decisiones pendientes de guardar. Espera a que terminen antes de cerrar la sesión.');
+    // Solo este dispositivo: el móvil que esté en la calle con la misma cuenta sigue dentro.
+    const { error: fallo } = await clienteServidor()!.auth.signOut({ scope: 'local' });
+    if (fallo) throw new Error('No se ha podido cerrar la sesión. Comprueba la conexión e inténtalo de nuevo.');
+    window.location.reload();
+  }, [hayPendientes]);
 
   // La respuesta de la RPC aporta la entidad completa, versión y auditoría.
   // No disparar otra lectura de ~9.000 entidades al terminar cada guardado.
@@ -266,10 +276,10 @@ export default function AplicacionUnica() {
     versionReal: lectura.version, elegirCampana: setCampanaId, recargarReal: recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1,
-    gestionCensos: lectura.db.meta.espacioId !== ESPACIO_MEDINA, censos, elegirEspacio,
+    gestionCensos: lectura.db.meta.espacioId !== ESPACIO_MEDINA, censos, elegirEspacio, salir,
     // Ninguna escritura genérica sobre datos auténticos. IT1/2026 utiliza RPC específica.
     aplicar: () => false,
-  }) : null, [lectura, actual, censos, elegirEspacio, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
+  }) : null, [lectura, actual, censos, elegirEspacio, salir, recargar, aplicarCorreccionReal, aplicarRevisionCategoriaReal, aplicarRevisionDigitalReal,
     estadoColaCategoriaIT1, encolarCategoriaIT1, reintentarColaCategoriaIT1,
     estadoColaFranquiciaIT1, encolarFranquiciaIT1, reintentarColaFranquiciaIT1]);
 
@@ -279,6 +289,9 @@ export default function AplicacionUnica() {
     onCorreo={setCorreo} onContrasena={setContrasena}
     onEntrar={(evento) => void entrar(evento)}
     onReintentar={() => void reintentar()}
+    otros={censos?.espacios.filter((e) => tieneCenso(e) && e.id !== espacioRef.current) ?? []}
+    onAbrir={(id) => void elegirEspacio(id)}
+    onSalir={() => void salir().catch((e) => setError(e instanceof Error ? e.message : String(e)))}
   />;
   return <FuenteOficinaContext.Provider value={fuente}><Outlet /></FuenteOficinaContext.Provider>;
 }

@@ -8,6 +8,11 @@ import './styles/base.css';
 import './styles/shell.css';
 import App from './App';
 
+// Las partes que se descargan al usarlas (áreas, Excel) fallan sin conexión o si se ha publicado otra versión con la pestaña abierta.
+window.addEventListener('vite:preloadError', (e) => {
+  e.payload.message = 'No se ha podido descargar una parte de la aplicación. Comprueba la conexión y recarga la página.';
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

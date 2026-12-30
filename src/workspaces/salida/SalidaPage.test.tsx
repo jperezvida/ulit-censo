@@ -78,7 +78,8 @@ describe('Salida a calle (aplicación principal, consulta)', () => {
     const lista = screen.getByRole('list', { name: 'Itinerarios para preparar' });
     expect(within(lista).getByText('2 calles planificadas')).toBeTruthy();
     expect(within(lista).getByText('Sin calles')).toBeTruthy();
-    expect(within(lista).getByRole('link', { name: /Asignar calles en Territorio/ })).toBeTruthy();
+    expect(within(lista).getByText('Tendrá calles cuando se suba su Excel.')).toBeTruthy();
+    expect(within(lista).queryByRole('link', { name: /Asignar calles/ })).toBeNull();
     expect(screen.getByText(/censo anterior:/)).toBeTruthy();
     fireEvent.click(within(lista).getByRole('link', { name: /Preparar salida/ }));
     expect(screen.getByRole('heading', { name: /Preparar la salida · Medina del Campo · Censo 2026 · IT1/ })).toBeTruthy();
@@ -205,6 +206,27 @@ describe('A pie de calle (móvil, guardado en el dispositivo)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('tab', { name: /Sin número/ })).toHaveAttribute('aria-selected', 'true');
     expect(within(lista()).getByText('Movistar Villa')).toBeTruthy();
+  });
+
+  it('si lo guardado no se puede abrir, avisa y descarga una copia antes de empezar', async () => {
+    const clave = claveSesion('o26', 'it1');
+    window.localStorage.setItem(clave, '{"formato":"dañado');
+    const copias: Blob[] = [];
+    const url = { crear: URL.createObjectURL, soltar: URL.revokeObjectURL };
+    URL.createObjectURL = (b) => { copias.push(b as Blob); return 'blob:copia'; };
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      montar('/salida/it1');
+      await screen.findAllByText(/Movistar Villa/, undefined, { timeout: 3000 });
+      expect(screen.getByRole('alert')).toHaveTextContent('no se puede abrir');
+      expect(window.localStorage.getItem(clave)).toBe('{"formato":"dañado');
+      fireEvent.click(screen.getByRole('button', { name: /Empezar en la calle/ }));
+      await screen.findByRole('tablist', { name: 'Acera' });
+      expect(copias).toHaveLength(1);
+      expect(copias[0].size).toBe(new Blob(['{"formato":"dañado']).size);
+      expect(guardada().itinerarioId).toBe('it1');
+    } finally { URL.createObjectURL = url.crear; URL.revokeObjectURL = url.soltar; }
   });
 
   it('sin sesión en el móvil, lleva a preparar la salida', () => {

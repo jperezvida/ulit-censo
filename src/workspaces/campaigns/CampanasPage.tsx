@@ -1,16 +1,20 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarRange, FileSpreadsheet, Footprints, MapPinned, Plus, Route, Users } from 'lucide-react';
-import { useContexto } from '../../store/contexto';
+import { useContexto, useIndices } from '../../store/contexto';
 import { useStore } from '../../store/store';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import type { BaseDatos } from '../../domain/db';
 import { coberturaCalle, esCompletada, itinerariosDe } from '../../domain/consultas';
 import { censoTerminado } from '../../domain/municipios';
+import { avanceCampana, filasOficina, resumenItinerarios } from '../../domain/oficina';
+import { filasSinLocal } from '../../domain/revisionGeneral';
 import { asignacionDelAmbito, progresoItinerario } from '../../domain/planificacion';
+import { ambitoPrecenso } from '../../domain/precenso';
 import type { Campana, FaseEstado, TipoCampana } from '../../domain/types';
 import { Avatares, Fase, Modal, Pct, Sim, fmt } from '../../components/ui';
 import { formatoDistancia } from '../../domain/geo';
+import { tieneCenso } from '../../store/censosReal';
 import { AnadirMunicipio, PasosCenso } from './PasosCenso';
 import '../../styles/campanas.css';
 
@@ -50,7 +54,7 @@ export default function CampanasPage() {
         <div className="esp">
           <div className="rotulo sin-linea">01 · Municipios y campañas</div>
           <h1>Cartera de censos</h1>
-          <p>Cada campaña tiene cuatro estados independientes. Un campo terminado no es un censo terminado.</p>
+          <p>Los censos de cada municipio y por dónde va cada uno.</p>
         </div>
         {!soloLectura && <button className="btn primario" onClick={() => setNueva(true)}>
           <Plus size={16} /> Nueva campaña
@@ -99,7 +103,7 @@ export default function CampanasPage() {
             </button>
           );
         })}
-        {fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && e.version > 0).map((e) => (
+        {fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && tieneCenso(e)).map((e) => (
           <button key={e.id} className="municipio tarjeta" onClick={() => void fuente.elegirEspacio?.(e.id).catch((x) => window.alert(x instanceof Error ? x.message : String(x)))}>
             <div className="fila"><MapPinned size={18} /><b>{e.nombre}</b><span className="esp" /><ArrowRight size={16} /></div>
             <div className="muted" style={{ marginTop: 6, textAlign: 'left' }}>Abrir este municipio</div>
@@ -134,35 +138,41 @@ export default function CampanasPage() {
 
 function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activa: boolean; soloLectura: boolean; onAbrir: (destino: string) => void }) {
   const { db } = useContexto();
+  const ix = useIndices();
   const m = useMemo(() => metricasCampana(db, c), [db, c]);
   const nAmbito = c.ambitoCalleIds.length;
   const importaciones = new Set(Object.values(db.importaciones).filter((i) => i.campanaId === c.id && i.estado === 'confirmada').map((i) => i.id));
   const registros = Object.values(db.registros).filter((r) => importaciones.has(r.importacionId));
-  const filas = registros.length;
-  const vinculados = new Map(Object.values(db.vinculos)
-    .filter((v) => v.origen.tipo === 'registro')
-    .map((v) => [v.origen.id, v.localId]));
-  const sinLocal = registros.filter((r) => !vinculados.get(r.id)).length;
-  const itinerariosSinCalles = m.its.filter((it) => it.tramos.length === 0);
+  const filas = registros.filter((r) => !r.exclusion).length;
+  const excluidas = registros.length - filas;
+  const sinLocal = useMemo(() => filasSinLocal(db, c.id).length, [db, c.id]);
+  const callesDelExcel = useMemo(() => (soloLectura ? m.its.filter((it) => ambitoPrecenso(db, it.id).origen === 'observaciones') : []), [soloLectura, db, m]);
   const gestion = useFuenteOficina()?.gestionCensos === true;
   const terminado = gestion && censoTerminado(c);
-  const fases: { k: keyof Campana['estados']; t: string; v: number; detalle: string }[] = [
+  // Con datos reales, el avance es el de Oficina. Un censo anterior ya está hecho y los municipios nuevos tienen sus propios pasos.
+  const avance = useMemo(() => (soloLectura && !gestion && c.tipo !== 'historico-importado'
+    ? avanceCampana(resumenItinerarios(db, c.id, filasOficina(db, c.id, ix))) : []), [soloLectura, gestion, db, c, ix]);
+  const fases: { k: string; t: string; v: number; detalle: string; e: FaseEstado }[] = soloLectura ? avance.map((p) => {
+    const total = p.c.hechos + p.c.pendientes;
+    return { k: p.fase, t: p.titulo, v: total ? p.c.hechos / total : 0, detalle: total ? `${fmt(p.c.hechos)} de ${fmt(total)} ${p.hechos}` : 'Sin datos',
+      e: total && !p.c.pendientes ? 'terminado' : p.c.hechos ? 'en-curso' : 'pendiente' };
+  }) : [
     {
       k: 'planificacion', t: 'Planificación',
       v: c.tipo === 'historico-importado' ? 1 : nAmbito ? m.asig.completa.length / nAmbito : 0,
       detalle: c.tipo === 'historico-importado' ? 'Sin itinerarios (censo importado)'
-         : nAmbito === 0 && m.its.length > 0 && importaciones.size > 0
-           ? `${m.its.length} itinerario(s) registrados · ${importaciones.size} Excel incorporado(s) · 0 calles asignadas`
-           : db.municipios[c.municipioId]?.fuenteCallejero === 'sin-geometria'
+         : db.municipios[c.municipioId]?.fuenteCallejero === 'sin-geometria'
              ? 'Itinerarios no incluidos en la demo de volumen'
              : `${m.its.length} de ~${c.itinerariosPrevistos ?? m.its.length} itinerarios · ${m.asig.sinAsignar.length} calles sin asignar`,
+      e: c.estados.planificacion,
     },
     {
       k: 'campo', t: 'Trabajo de campo', v: c.estados.campo === 'terminado' ? 1 : nAmbito ? m.completadas / nAmbito : 0,
       detalle: c.tipo === 'historico-importado' ? 'Recogido fuera de la aplicación' : `${m.completadas}/${nAmbito} calles completadas · ${m.terminados} itinerario(s) con campo terminado`,
+      e: c.estados.campo,
     },
-    { k: 'revision', t: 'Revisión de oficina', v: m.revs ? (m.cat + m.dig) / (2 * m.revs) : 0, detalle: `Categorización ${m.cat}/${m.revs} · Digital ${m.dig}/${m.revs}` },
-    { k: 'validacion', t: 'Validación', v: m.revs ? m.val / m.revs : 0, detalle: `${fmt(m.val)} de ${fmt(m.revs)} registros aprobados` },
+    { k: 'revision', t: 'Revisión de oficina', v: m.revs ? (m.cat + m.dig) / (2 * m.revs) : 0, detalle: `Categorización ${m.cat}/${m.revs} · Digital ${m.dig}/${m.revs}`, e: c.estados.revision },
+    { k: 'validacion', t: 'Validación', v: m.revs ? m.val / m.revs : 0, detalle: `${fmt(m.val)} de ${fmt(m.revs)} registros aprobados`, e: c.estados.validacion },
   ];
   return (
     <article className={`campana tarjeta ${activa ? 'activa' : ''}`}>
@@ -173,10 +183,12 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
           <span className="chip">{TIPO_TXT[c.tipo]}</span>
           {c.procedencia === 'simulado' && <Sim texto="Contenido simulado" />}
           <span className="esp" />
+          {terminado && <span className="chip ok">Terminado</span>}
           {activa && <span className="chip azul">Campaña activa</span>}
         </div>
         <div className="campana-meta">
           {soloLectura && <span className="chip real">{fmt(filas)} filas reales · {importaciones.size} Excel</span>}
+          {soloLectura && excluidas > 0 && <span className="chip">{fmt(excluidas)} filas excluidas</span>}
           {soloLectura && sinLocal > 0 && <span className="chip aviso">{fmt(sinLocal)} filas sin local · por conciliar</span>}
           <span><CalendarRange size={14} /> {c.periodo.inicio}{c.periodo.fin ? ` → ${c.periodo.fin}` : ' → en curso'}</span>
           <span><Route size={14} /> {fmt(nAmbito)} {soloLectura && c.tipo !== 'historico-importado' ? 'calles planificadas' : 'calles'} · {formatoDistancia(m.km)}</span>
@@ -192,22 +204,22 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
           )}
           {c.encargo && <span className="muted">{c.encargo}</span>}
         </div>
-        <div className="fases">
+        {fases.length > 0 && <div className="fases">
           {fases.map((f) => (
             <div key={f.k} className="fase">
               <div className="fila">
                 <span className="fase-t">{f.t}</span>
                 <span className="esp" />
-                <Fase e={c.estados[f.k] as FaseEstado} />
+                <Fase e={f.e} />
               </div>
-              <Pct v={terminado ? 1 : f.v} color={terminado || f.v >= 1 ? 'var(--e-ok)' : 'var(--azul)'} />
-              <div className="fase-d">{terminado ? 'Censo terminado' : f.detalle}</div>
+              <Pct v={f.v} color={f.v >= 1 ? 'var(--e-ok)' : 'var(--azul)'} />
+              <div className="fase-d">{f.detalle}</div>
             </div>
           ))}
-        </div>
-        {soloLectura && c.tipo !== 'historico-importado' && itinerariosSinCalles.length > 0 && importaciones.size > 0 && (
+        </div>}
+        {c.tipo !== 'historico-importado' && callesDelExcel.length > 0 && (
           <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-            {itinerariosSinCalles.map((it) => it.codigo).join(', ')}: Excel incorporado; calles del itinerario todavía sin asignar en Territorio.
+            {callesDelExcel.map((it) => it.codigo).join(', ')}: sin recorrido dibujado; «Salida a calle» usa las calles de su Excel.
           </p>
         )}
         <div className="fila" style={{ flexWrap: 'wrap', marginTop: 4 }}>

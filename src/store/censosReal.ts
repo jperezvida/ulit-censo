@@ -9,6 +9,7 @@ import type { DecisionesIncorporacion } from '../domain/incorporacion';
 import { CONFIG_TERRITORIAL, territorioComoDato } from '../domain/territorio';
 import type { Id } from '../domain/types';
 import { ConflictoRemoto, diferencia, partir } from './almacenSupabase';
+import { leerEspacioPaginado } from './lecturaPaginada';
 
 /**
  * Municipios y censos nuevos (migración 0023). Cada municipio es un espacio propio del servidor. Medina no pasa
@@ -18,6 +19,8 @@ export const REGLAS_CENSOS = 23;
 
 export interface EspacioCenso { id: string; nombre: string; version: number; rol: string; personaId: Id; gestionCensos: boolean }
 export interface CapacidadCensos { puedeCrear: boolean; espacios: EspacioCenso[] }
+/** Un municipio nuevo se puede abrir desde que tiene su primer censo. Con versión 1 solo consta el alta: quedó a medias. */
+export const tieneCenso = (e: Pick<EspacioCenso, 'version' | 'gestionCensos'>) => !e.gestionCensos || e.version > 1;
 export type OperacionCenso = 'alta' | 'censo' | 'excel' | 'terminar';
 
 /** Municipios con callejero incluido en la aplicación. */
@@ -76,20 +79,41 @@ export function baseMunicipio(m: MunicipioDisponible, callejero: { json: unknown
   return { db, municipioId: alta.municipioId };
 }
 
-/** Crea el municipio con su callejero y abre su primer censo. Si se corta antes de guardar, se puede repetir. */
+export const espacioDeMunicipio = (ine: string) => `real-municipio-${ine}`;
+
+/**
+ * Crea el municipio con su callejero y abre su primer censo. Son dos guardados: si se corta en cualquier punto, se
+ * puede repetir y continúa donde se quedó, sin volver a dar de alta lo que el servidor ya tiene.
+ */
 export async function crearMunicipioConCenso(
   cliente: SupabaseClient, m: MunicipioDisponible, anio: number, nombrePersona: string,
 ): Promise<string> {
+  const capacidad = await consultarCensos(cliente);
+  if (!capacidad) throw new Error('No se ha podido comprobar el estado del municipio. Inténtalo de nuevo.');
+  const previo = capacidad.espacios.find((x) => x.id === espacioDeMunicipio(m.ine));
+  const alta = previo && previo.version > 0 ? await altaGuardada(cliente, previo.id) : await darDeAlta(cliente, m, nombrePersona);
+  // El censo llegó a guardarse aunque no llegara la respuesta: solo falta abrirlo.
+  if (Object.keys(alta.db.campanas).length) return alta.espacioId;
+  const c = crearCampana(alta.db, { municipioId: alta.municipioId, anio, nombre: `Censo ${m.nombre} ${anio}`, clase: 'operativa', tipoOperativa: 'nuevo' },
+    { prefijo: 'real', porId: alta.personaId });
+  await guardarCensos(cliente, alta.espacioId, 'censo', alta.db, c.db, alta.version);
+  return alta.espacioId;
+}
+
+interface AltaMunicipio { espacioId: string; personaId: Id; version: number; db: BaseDatos; municipioId: Id }
+
+async function altaGuardada(cliente: SupabaseClient, espacioId: string): Promise<AltaMunicipio> {
+  const { db, info } = await leerEspacioPaginado(cliente, espacioId);
+  return { espacioId, personaId: info.personaId, version: info.version, db, municipioId: Object.keys(db.municipios)[0] };
+}
+
+async function darDeAlta(cliente: SupabaseClient, m: MunicipioDisponible, nombrePersona: string): Promise<AltaMunicipio> {
   const r = await fetch(m.callejero);
   if (!r.ok) throw new Error(`No se ha podido leer el callejero de ${m.nombre}.`);
   const texto = await r.text();
   const e = await rpc<{ espacioId: string; personaId: Id; version: number }>(cliente, 'ulit_censo_crear_municipio', { p_ine: m.ine, p_nombre: m.nombre });
   const { db, municipioId } = baseMunicipio(m, { json: JSON.parse(texto), texto }, e.espacioId, { id: e.personaId, nombre: nombrePersona });
-  const v = await guardarCensos(cliente, e.espacioId, 'alta', null, db, e.version);
-  const c = crearCampana(db, { municipioId, anio, nombre: `Censo ${m.nombre} ${anio}`, clase: 'operativa', tipoOperativa: 'nuevo' },
-    { prefijo: 'real', porId: e.personaId });
-  await guardarCensos(cliente, e.espacioId, 'censo', db, c.db, v);
-  return e.espacioId;
+  return { ...e, db, municipioId, version: await guardarCensos(cliente, e.espacioId, 'alta', null, db, e.version) };
 }
 
 export interface ExcelElegido { nombre: string; bytes: Uint8Array; codigo: string; exclusiones?: NonNullable<DecisionesIncorporacion['exclusiones']> }

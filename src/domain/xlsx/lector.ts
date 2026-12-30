@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import { Unzip, UnzipInflate, UnzipPassThrough, strFromU8, strToU8, zipSync } from 'fflate';
 
 /**
@@ -295,8 +295,10 @@ export interface LibroLeido {
   diagnostico: DiagnosticoPaquete;
 }
 
+/** ExcelJS pesa casi 1 MB: se descarga al leer el primer libro, no al abrir la aplicación. */
 async function cargarExcelJS(bytes: Uint8Array): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+  const { default: Excel } = await import('exceljs');
+  const wb = new Excel.Workbook();
   await wb.xlsx.load(bytes as unknown as ArrayBuffer);
   return wb;
 }

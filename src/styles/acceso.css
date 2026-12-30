@@ -82,6 +82,7 @@
 .acceso-entrar span { flex: 1; text-align: left; }
 .acceso-entrar:hover { background: #0758d6; transform: translateY(-1px); box-shadow: 0 10px 20px rgba(6, 102, 250, .23); }
 .acceso-entrar:active { transform: none; }
+.acceso-salidas { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .acceso-entrar:focus-visible, .acceso-ver-clave:focus-visible { outline: 3px solid #60a9ff; outline-offset: 3px; }
 .acceso-error { display: flex; gap: 10px; align-items: flex-start; margin: -10px 0 22px; padding: 13px 14px; border: 1px solid #f7c6c6; border-radius: 10px; background: #fff4f4; color: #a12626; font-size: 12px; line-height: 1.5; }
 .acceso-error svg { flex: none; }

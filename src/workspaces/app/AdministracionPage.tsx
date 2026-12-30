@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Download, FileCheck2, LockKeyhole, LogOut, Upload } from 'lucide-react';
+import { Download, FileCheck2, LockKeyhole, Upload } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
-import { clienteServidor } from '../../store/clienteSupabase';
 import { crearRespaldo, comprobarRespaldo } from '../../domain/respaldo';
 import { sha256Texto } from '../../domain/sha256';
 import { descargar } from '../espacios/Respaldo';
@@ -43,11 +42,6 @@ export default function AdministracionPage() {
       setResultado(`Respaldo correcto y completo: coincide con el estado actual (${file.name}).`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
-  const salir = async () => {
-    await clienteServidor()?.auth.signOut();
-    // Descartar de la memoria de React la lectura real inmediatamente.
-    window.location.reload();
-  };
 
   return <div className="pagina">
     <div className="pagina-cab">
@@ -78,6 +72,5 @@ export default function AdministracionPage() {
         </section>
       </>
     }
-    <div style={{ marginTop: 20 }}><button className="btn" onClick={() => void salir()}><LogOut size={16}/> Cerrar sesión</button></div>
   </div>;
 }

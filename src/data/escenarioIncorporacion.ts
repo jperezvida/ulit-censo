@@ -1,4 +1,3 @@
-import ExcelJS from 'exceljs';
 import { unzipSync, zipSync } from 'fflate';
 import { ErrorDominio, type BaseDatos } from '../domain/db';
 import { claveCalle } from '../domain/text';
@@ -233,6 +232,7 @@ export async function libroEscenarioMedina(): Promise<Uint8Array> {
   for (const [a, b] of A.direccionRepetida) Object.assign(f(b), { direccion: f(a).direccion, numero: f(a).numero, vacio: 0, nombre: `SERVICIO FICTICIO MISMO PORTAL ${b}` });
   for (const [n, l] of A.localPrevio.map((n, j) => [n, LOCALES_PREVIOS_ESCENARIO[j]] as const)) Object.assign(f(n), { direccion: `VÍA FICTICIA ${String(l.via).padStart(3, '0')}`, numero: l.numero });
 
+  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   const fijo = new Date(Date.UTC(2025, 11, 1));
   Object.assign(wb, { creator: 'ULIT Censo · escenario ficticio', lastModifiedBy: 'ULIT Censo · escenario ficticio', created: fijo, modified: fijo, keywords: 'ULIT-GENERADO-FICTICIO' });

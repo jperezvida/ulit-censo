@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ExportacionTrabajo2026 } from './ExportacionTrabajo2026';
 import { ExportacionCensoFinal } from './ExportacionCensoFinal';
 import type { GeoJSONSource, Map as MLMap, MapLayerMouseEvent } from 'maplibre-gl';
-import { AlertTriangle, Download, FileSpreadsheet, Info, Printer } from 'lucide-react';
+import { AlertTriangle, Download, Info, Printer } from 'lucide-react';
 import { useContexto, useFichaLocal, useIndices } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { compararCampanas, resumenCampana } from '../../domain/estadisticas';
 import { coberturaCalle, esCompletada, itinerariosDe } from '../../domain/consultas';
+import { claseCampana } from '../../domain/municipios';
+import { ambitoPrecenso } from '../../domain/precenso';
 import { aCSV, COLUMNAS_TRADICIONALES, descargar, filasExport } from '../../domain/exportacion';
 import { exportarRevisionGeneral } from '../../domain/exportacionRevisionGeneral';
 import { COLOR_GRUPO, TAXONOMIA } from '../../domain/taxonomy';
@@ -310,8 +312,7 @@ function MapaActividad() {
 function Exportar() {
   const enReal = useFuenteOficina()?.soloLectura === true;
   const { db, campana, municipio } = useContexto();
-  const nav = useNavigate();
-  const its = campana ? itinerariosDe(db, campana.id) : [];
+  const its = useMemo(() => (campana ? itinerariosDe(db, campana.id) : []), [db, campana]);
   const [ambito, setAmbito] = useState<string>('todo');
   const filas = useMemo(() => {
     if (!campana) return [];
@@ -319,6 +320,7 @@ function Exportar() {
     if (ambito.startsWith('it:')) return filasExport(db, campana.id, { itinerarioId: ambito.slice(3) });
     return filasExport(db, campana.id, { calleIds: new Set([ambito.slice(2)]) });
   }, [db, campana, ambito]);
+  const conCalles = useMemo(() => its.filter((i) => ambitoPrecenso(db, i.id).origen !== 'vacio'), [db, its]);
   if (!campana) return null;
   const callesCampana = campana.ambitoCalleIds.map((id) => db.calles[id]).filter(Boolean).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const nombre = `${municipio.nombre.replace(/\s+/g, '_')}_${campana.anio}_${ambito === 'todo' ? 'completo' : ambito.replace(':', '-')}.csv`;
@@ -354,19 +356,18 @@ function Exportar() {
           Para Power BI usa el «Excel final». El Excel de trabajo conserva además el origen y las correcciones de cada fila.
         </p>
       )}
-      <div className="tarjeta an-bloque">
-        <h3>Mapas y hojas de campo</h3>
-        <p className="muted">Documento A4 por itinerario con mapa numerado, listado de calles y locales anteriores con espacio para anotar.</p>
+      {claseCampana(campana) === 'operativa' && <div className="tarjeta an-bloque">
+        <h3>Hojas de campo</h3>
+        <p className="muted">Una hoja por itinerario, calle a calle y por acera, con los locales del censo anterior y espacio para anotar. Se imprime desde «Salida a calle».</p>
         <div className="an-its">
-          {its.length === 0 && <span className="muted">Esta campaña no tiene itinerarios.</span>}
-          {its.map((i) => (
-            <button key={i.id} className="btn" onClick={() => nav(`/imprimir/${i.id}`)} style={{ borderLeft: `4px solid ${i.color}` }}>
-              <Printer size={14} /> {i.codigo} · {i.nombre}
-            </button>
+          {conCalles.length === 0 && <span className="muted">Esta campaña no tiene itinerarios con calles.</span>}
+          {conCalles.map((i) => (
+            <Link key={i.id} className="btn" to={`/salida/${i.id}`} style={{ borderLeft: `4px solid ${i.color}` }}>
+              <Printer size={14} /> {i.codigo}{i.nombre !== `Itinerario ${i.codigo}` && ` · ${i.nombre}`}
+            </Link>
           ))}
         </div>
-        <p className="muted" style={{ fontSize: 12, marginTop: 14 }}><FileSpreadsheet size={12} /> Informes para ayuntamientos: previstos en la siguiente fase a partir de estas mismas cifras.</p>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -62,7 +62,8 @@ export default function SalidaPage() {
                   <span className="esp" />
                   {a.origen !== 'vacio'
                     ? <Link className="btn s primario" to={`/salida/${x.id}`}><Footprints size={13} /> Preparar salida</Link>
-                    : <Link className="btn s" to="/territorio"><IconoRuta size={13} /> Asignar calles en Territorio</Link>}
+                    : soloLectura ? <span className="muted">Tendrá calles cuando se suba su Excel.</span>
+                      : <Link className="btn s" to="/territorio"><IconoRuta size={13} /> Asignar calles en Territorio</Link>}
                 </div>
               </li>
             );
