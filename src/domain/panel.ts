@@ -1,6 +1,7 @@
 import type { BaseDatos } from './db';
 import { kNC } from './db';
 import { filasOficina } from './oficina';
+import { vistaVigente } from './datoVigente';
 import { indiceObservaciones, indiceOcupaciones } from './consultas';
 import { normalizar } from './text';
 import { VARIANTES_NOMBRE } from './catalogo2026';
@@ -97,18 +98,7 @@ const grupoCanonico = (t?: string): Sector | undefined => {
   return undefined;
 };
 
-/** Texto válido de una celda original del registro (literal, para la clasificación histórica). */
-function textoOriginal(c?: { t: string; v?: unknown }): string | undefined {
-  if (!c || c.t === 'vacio') return undefined;
-  const s = String(c.v ?? '').trim();
-  return s || undefined;
-}
-
-function cpOriginal(c?: { t: string; v?: unknown }): string | undefined {
-  if (!c) return undefined;
-  const s = c.t === 'numero' && Number.isInteger(c.v) ? String(c.v) : c.t === 'texto' ? String(c.v).trim() : '';
-  return /^\d{5}$/.test(s) ? s : undefined;
-}
+const cpValido = (t = '') => (/^\d{5}$/.test(t.trim()) ? t.trim() : undefined);
 
 export function ambitos(db: BaseDatos): (Municipio & { tipo: TipoAmbito; campanas: Campana[] })[] {
   return Object.values(db.municipios)
@@ -119,8 +109,9 @@ export function ambitos(db: BaseDatos): (Municipio & { tipo: TipoAmbito; campana
 
 export const TIPO_AMBITO_TXT: Record<TipoAmbito, string> = { municipio: 'Municipio', barrio: 'Barrio', 'eje-comercial': 'Eje comercial', 'zona-estudio': 'Zona de estudio', mercado: 'Mercado municipal' };
 
-/** Unidades de la campaña, con todas sus fuentes separadas. */
-export function datosCampana(db: BaseDatos, campanaId: Id): DatosCampana {
+/** Unidades de la campaña con sus valores VIGENTES (los mismos que el Excel final), con todas sus fuentes separadas. */
+export function datosCampana(db0: BaseDatos, campanaId: Id): DatosCampana {
+  const { db, filas: vigentes } = vistaVigente(db0, campanaId);
   const campana = db.campanas[campanaId];
   const municipio = db.municipios[campana.municipioId];
   const ix = { obs: indiceObservaciones(db), ocu: indiceOcupaciones(db) };
@@ -150,25 +141,27 @@ export function datosCampana(db: BaseDatos, campanaId: Id): DatosCampana {
     let nivel2: string | undefined;
     let nivel3: string | undefined;
     let fuenteClasificacion: FuenteClasificacion = 'sin-clasificar';
-    if (cla) {
+    const fila = reg && !base.vacio ? vigentes.get(reg.id) : undefined;
+    if (fila && (fila.clasificacionDeFila || !cla)) {
+      // Texto vigente de la fila, literal: el mismo que sale en el Excel. Un censo anterior no se convierte al catálogo 2026.
+      const v = fila.valores;
+      sector = grupoCanonico(v.grupoActividad);
+      if (sector) {
+        nivel2 = (sector === 'Comercio' ? v.grupoComercio : v.subgrupo) || undefined;
+        nivel3 = (sector === 'Comercio' ? v.subgrupo : v.actividad) || undefined;
+        fuenteClasificacion = fila.categoriaRevisada ? 'confirmada' : historica ? 'historica' : 'propuesta';
+      }
+    } else if (cla) {
       const ruta = rutaNombres(cla.actividadId);
       sector = grupoCanonico(ruta[0]);
       nivel2 = ruta[1];
       nivel3 = ruta[2] ?? cla.descripcion;
       fuenteClasificacion = cla.confirmada ? 'confirmada' : 'propuesta';
-    } else if (reg?.original && !base.vacio) {
-      // Texto histórico (2025), literal: se lee el grupo, no se convierte al catálogo 2026.
-      sector = grupoCanonico(textoOriginal(reg.original.grupoActividad));
-      if (sector) {
-        nivel2 = sector === 'Comercio' ? textoOriginal(reg.original.grupoComercio) : textoOriginal(reg.original.subgrupo);
-        nivel3 = sector === 'Comercio' ? textoOriginal(reg.original.subgrupo) : textoOriginal(reg.original.actividad);
-        fuenteClasificacion = 'historica';
-      }
     }
     const fr = neg ? db.franquicias[kNC(neg, campanaId)] : undefined;
     const dig = neg ? db.digital[kNC(neg, campanaId)] : undefined;
     return {
-      ...base, cp: cpOriginal(reg?.original?.cp), nombre: (!base.vacio && neg && db.negocios[neg]?.nombre?.trim()) || undefined,
+      ...base, cp: cpValido(reg && vigentes.get(reg.id)?.valores.cp), nombre: (!base.vacio && neg && db.negocios[neg]?.nombre?.trim()) || undefined,
       procedencia: (base.localId ? db.locales[base.localId]?.procedencia : undefined) ?? (neg ? db.negocios[neg]?.procedencia : undefined) ?? (reg ? 'importado' : undefined),
       coord: base.localId && db.locales[base.localId]?.coordVerificada ? db.locales[base.localId]?.coord : undefined, sector, nivel2, nivel3, fuenteClasificacion,
       franquicia: base.vacio ? undefined : fr?.respuesta ?? 'pendiente', franquiciaOrigen: fr?.origen,

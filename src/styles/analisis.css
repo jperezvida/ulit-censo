@@ -225,24 +225,6 @@
   height: 100%;
   background: #0065fe;
 }
-.an-mapa {
-  overflow: hidden;
-}
-.an-mapa-barra {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--linea);
-  flex-wrap: wrap;
-}
-.an-mapa-barra .an-leyenda {
-  margin: 0;
-}
-.an-mapa-lienzo {
-  position: relative;
-  height: 620px;
-}
 .an-export {
   display: grid;
   grid-template-columns: 1.6fr 1fr;

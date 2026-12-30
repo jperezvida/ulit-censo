@@ -7,6 +7,7 @@ import { nivelesDe } from '../../domain/taxonomy';
 import type { Alcance } from '../../domain/bloqueo';
 import type { FilaOficina } from '../../domain/oficina';
 import type { Id } from '../../domain/types';
+import { useCtxOficina } from './contextoOficina';
 import { BuscadorClasificacion } from './BuscadorClasificacion';
 import { CampoConfirmado } from './PanelRevision';
 
@@ -19,6 +20,7 @@ const ORIGEN_TXT = { importado: 'Importada', heredado: 'Copiada de una campaña 
 export function SelectorClasificacion({ fila, campanaId, personaId, alcance, bloqueado }: { fila: FilaOficina; campanaId: Id; personaId: Id; alcance?: Alcance; bloqueado: boolean }) {
   const db = useDbOficina();
   const aplicar = useAplicar();
+  const soloConsulta = useCtxOficina()?.soloConsulta;
   const [k, setK] = useState(0);
   const negocioId = fila.negocioId!;
   const catalogo = catalogoDeCampana(db, campanaId);
@@ -38,7 +40,7 @@ export function SelectorClasificacion({ fila, campanaId, personaId, alcance, blo
             {cla.confirmada ? <><CheckCircle2 size={11} /> {ORIGEN_TXT.manual}</> : `${ORIGEN_TXT[cla.origen]} · sin confirmar`}
           </span>
         )}
-        {cla && !cla.confirmada && (
+        {cla && !cla.confirmada && !soloConsulta && (
           <button className="btn s" disabled={bloqueado} onClick={() => fijar(cla.actividadId, cla.descripcion, 'Clasificación confirmada')}>Confirmar</button>
         )}
       </div>

@@ -16,6 +16,8 @@ export interface CtxOficina {
   itinerario?: Itinerario;
   alcance?: Alcance;
   bloqueado: boolean;
+  /** Censo real: esta tabla solo se consulta; se corrige y revisa por fila en los pasos del itinerario. */
+  soloConsulta?: boolean;
   personaId: Id;
 }
 

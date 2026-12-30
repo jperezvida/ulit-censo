@@ -77,8 +77,8 @@ export function TablaRevision({ filas, tarea, sel, onSel, onAbrirFicha, onCronol
   const setPrefsOficina = useStore((s) => s.setPrefsOficina);
   const ctxOf = useCtxOficina()!;
   const ctxCelda: CtxCelda = useMemo(
-    () => ({ db, campanaId: ctxOf.campana.id, personaId, alcance: ctxOf.alcance, bloqueado: ctxOf.bloqueado }),
-    [db, ctxOf.campana.id, personaId, ctxOf.alcance, ctxOf.bloqueado],
+    () => ({ db, campanaId: ctxOf.campana.id, personaId, alcance: ctxOf.alcance, bloqueado: ctxOf.bloqueado, soloConsulta: ctxOf.soloConsulta }),
+    [db, ctxOf.campana.id, personaId, ctxOf.alcance, ctxOf.bloqueado, ctxOf.soloConsulta],
   );
 
   // ── Columnas visibles y fijadas ──
@@ -591,11 +591,11 @@ export function TablaRevision({ filas, tarea, sel, onSel, onAbrirFicha, onCronol
         {colActiva && filaActiva ? (
           <span className="tab-estado-celda">
             <b>{colActiva.titulo}</b> · {filaActiva.vacio ? 'Vacío' : filaActiva.nombre} ({filaActiva.calle} {filaActiva.numero ?? 's/n'})
-            {motivoActiva ? <span className="muted"> · {motivoActiva}</span> : <span className="tab-ok"> · {colActiva.editor === 'respuesta' ? `1 Sí · 0 No${colActiva.id === 'franquicia' ? '' : ' · N N/A'} · ? sin info · Supr pendiente` : 'editable (Enter/F2)'}</span>}
+            {ctxOf.soloConsulta ? <span className="muted"> · solo consulta</span> : motivoActiva ? <span className="muted"> · {motivoActiva}</span> : <span className="tab-ok"> · {colActiva.editor === 'respuesta' ? `1 Sí · 0 No${colActiva.id === 'franquicia' ? '' : ' · N N/A'} · ? sin info · Supr pendiente` : 'editable (Enter/F2)'}</span>}
             {nCeldas > 1 && <span> · {nCeldas} celdas</span>}
           </span>
         ) : (
-          <span className="muted">Pulsa en una celda o usa las flechas. Enter/F2 edita · 1/0/N/? responde · Espacio marca · Ctrl+C/Ctrl+V · Ctrl+Z/Ctrl+Y · Ctrl+Enter abre la ficha.</span>
+          <span className="muted">{ctxOf.soloConsulta ? 'Pulsa en una celda o usa las flechas · Ctrl+C copia · Ctrl+Enter abre la ficha.' : <>Pulsa en una celda o usa las flechas. Enter/F2 edita · 1/0/N/? responde · Espacio marca · Ctrl+C/Ctrl+V · Ctrl+Z/Ctrl+Y · Ctrl+Enter abre la ficha.</>}</span>
         )}
         {mensaje && (
           <span className={`tab-msg ${mensaje.tipo}`} title={mensaje.t}>
@@ -603,7 +603,7 @@ export function TablaRevision({ filas, tarea, sel, onSel, onAbrirFicha, onCronol
           </span>
         )}
         <span className="esp" />
-        {seleccion.length > 0 && (
+        {seleccion.length > 0 && !ctxOf.soloConsulta && (
           <span className="tab-sel" role="group" aria-label="Selección">
             <b>{seleccion.length}</b> fila(s)
             <button className="btn s primario" onClick={() => setModalAccion(true)} title="Acción sobre la selección (Mayús+F10)"><ListChecks size={13} /> Acciones…</button>
@@ -618,7 +618,7 @@ export function TablaRevision({ filas, tarea, sel, onSel, onAbrirFicha, onCronol
         >
           <GitCompare size={13} /> Comparar con {anioRef}
         </button>
-        {tarea === 'digital' && filaActiva && !filaActiva.vacio && filaActiva.negocioId && (
+        {!ctxOf.soloConsulta && tarea === 'digital' && filaActiva && !filaActiva.vacio && filaActiva.negocioId && (
           <button
             className="btn s"
             disabled={!!motivoNoEditable(COLUMNA_POR_ID['dig.web'], filaActiva, ctxCelda) || filaActiva.digital === 'verificada'}
@@ -634,11 +634,13 @@ export function TablaRevision({ filas, tarea, sel, onSel, onAbrirFicha, onCronol
             <ShieldCheck size={13} /> Verificar digital · <b className="tab-verificar-nombre">{filaActiva.nombre}</b>
           </button>
         )}
+        {!ctxOf.soloConsulta && <>
         <button className="btn s fantasma" disabled={!ultimaOp} onClick={deshacer} title={ultimaOp ? `Deshacer: ${ultimaOp} (Ctrl+Z)` : 'Nada que deshacer'} aria-label="Deshacer"><Undo2 size={13} /></button>
         <button className="btn s fantasma" disabled={!proximaRe} onClick={rehacer} title={proximaRe ? `Rehacer: ${proximaRe} (Ctrl+Y)` : 'Nada que rehacer'} aria-label="Rehacer"><Redo2 size={13} /></button>
         <span className={`tab-guardado ${guardado.estado}`} title="Los cambios se guardan en este navegador">
           {guardado.estado === 'pendiente' ? <><Loader2 size={12} className="girar" /> Guardando…</> : guardado.estado === 'error' ? <><AlertCircle size={12} /> Sin guardar en el navegador</> : <><CheckCircle2 size={12} /> Guardado</>}
         </span>
+        </>}
       </div>
 
       {modalAccion && seleccion.length > 0 && (
@@ -714,9 +716,9 @@ const FilaTabla = memo(function FilaTabla({ f, indice, top, cols, izq, nFijas, a
   return (
     <div role="row" aria-rowindex={indice + 2} aria-selected={marcada || undefined} className={`tab-fila ${colActiva ? 'activa' : ''} ${marcada ? 'marcada' : ''} ${f.bloqueado ? 'bloqueada' : ''} ${f.situacion === 'pendiente-visita' ? 'sin-visitar' : ''}`} style={{ top, height: ALTO, width: anchoTotal }}>
       <div className="tab-c tab-meta fija" style={{ left: 0, width: ANCHO_META }} role="rowheader">
-        <button className="tab-ficha-btn tab-marca" tabIndex={-1} onClick={() => acc.marcar(f.localId)} aria-pressed={marcada} aria-label={`${marcada ? 'Desmarcar' : 'Marcar'} ${f.vacio ? 'local vacío' : f.nombre}`} title="Marcar para una acción masiva (Espacio)">
+        {!ctx.soloConsulta && <button className="tab-ficha-btn tab-marca" tabIndex={-1} onClick={() => acc.marcar(f.localId)} aria-pressed={marcada} aria-label={`${marcada ? 'Desmarcar' : 'Marcar'} ${f.vacio ? 'local vacío' : f.nombre}`} title="Marcar para una acción masiva (Espacio)">
           {marcada ? <CheckSquare size={13} /> : <Square size={13} />}
-        </button>
+        </button>}
         <button className="tab-ficha-btn" tabIndex={-1} onClick={() => acc.abrirFicha(f.localId)} aria-label={`Abrir ficha de ${f.vacio ? 'local vacío' : f.nombre}`} title="Ficha, histórico y conciliación (Ctrl+Enter)"><Info size={13} /></button>
         <Puntos f={f} />
         {f.bloqueado && <Lock size={11} aria-label="Bloqueado" />}

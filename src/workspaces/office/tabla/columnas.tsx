@@ -29,6 +29,7 @@ export interface CtxCelda {
   personaId: Id;
   alcance?: Alcance;
   bloqueado: boolean;
+  soloConsulta?: boolean;
 }
 
 export type TipoEditor = 'texto' | 'numero' | 'respuesta' | 'actividad' | 'booleano';
@@ -63,6 +64,7 @@ export interface Columna {
 // ───────────── Reglas comunes de edición ─────────────
 
 function bloqueoBase(f: FilaOficina, c: CtxCelda): string | null {
+  if (c.soloConsulta) return 'Solo consulta';
   if (c.bloqueado || f.bloqueado) return 'Itinerario con la revisión cerrada: solo lectura';
   if (f.situacion === 'pendiente-visita') return 'Pendiente de visitar en campo';
   return null;
@@ -231,7 +233,7 @@ const COL_INCIDENCIAS: Columna = {
 const COL_COMPROBAR: Columna = {
   id: 'comprobar', titulo: 'Pendiente de comprobar', ancho: 110, editor: 'booleano',
   texto: (f) => (f.rev.pendienteComprobacion ? 'Sí' : 'No'),
-  bloqueo: (f, c) => (c.bloqueado || f.bloqueado ? 'Itinerario con la revisión cerrada: solo lectura' : f.cronologiaIncierta.length ? 'Asigna antes la fecha de los eventos inciertos' : null),
+  bloqueo: (f, c) => (c.soloConsulta ? 'Solo consulta' : c.bloqueado || f.bloqueado ? 'Itinerario con la revisión cerrada: solo lectura' : f.cronologiaIncierta.length ? 'Asigna antes la fecha de los eventos inciertos' : null),
   parse: (t) => parseBooleano(t),
   aplicar: (db, f, v, c) => actualizarRevisiones(db, c.campanaId, [f.localId], { pendienteComprobacion: v as boolean }, c.alcance),
 };
