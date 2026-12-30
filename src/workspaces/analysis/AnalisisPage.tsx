@@ -1,25 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExportacionTrabajo2026 } from './ExportacionTrabajo2026';
 import { ExportacionCensoFinal } from './ExportacionCensoFinal';
-import type { GeoJSONSource, Map as MLMap, MapLayerMouseEvent } from 'maplibre-gl';
-import { AlertTriangle, Download, Info, Printer } from 'lucide-react';
-import { useContexto, useFichaLocal, useIndices } from '../../store/contexto';
+import { AlertTriangle, Download, MapPinned, Printer } from 'lucide-react';
+import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
+import { vigenteDe } from '../../store/FuenteVigente';
 import { compararCampanas, resumenCampana } from '../../domain/estadisticas';
 import { coberturaCalle, esCompletada, itinerariosDe } from '../../domain/consultas';
 import { claseCampana } from '../../domain/municipios';
 import { ambitoPrecenso } from '../../domain/precenso';
 import { aCSV, COLUMNAS_TRADICIONALES, descargar, filasExport } from '../../domain/exportacion';
 import { exportarRevisionGeneral } from '../../domain/exportacionRevisionGeneral';
-import { COLOR_GRUPO, TAXONOMIA } from '../../domain/taxonomy';
-import { MapaBase } from '../../components/mapa/MapaBase';
-import { geojsonLocales } from '../territory/capas';
+import { GRUPOS_CANONICOS } from '../../domain/taxonomy';
 import { Segmentado, Sim, fmt } from '../../components/ui';
 import type { Id } from '../../domain/types';
 import '../../styles/analisis.css';
 
-type Tab = 'evolucion' | 'mapa' | 'exportar';
+type Tab = 'evolucion' | 'exportar';
 
 export default function AnalisisPage() {
   const { campana, municipio } = useContexto();
@@ -33,10 +31,10 @@ export default function AnalisisPage() {
           <h1>Evolución del comercio</h1>
           <p>Las comparaciones separan la evolución real (mismo ámbito) de lo incorporado por ampliación. Aperturas y cierres solo con correspondencia confirmada.</p>
         </div>
-        <Segmentado valor={tab} onCambio={setTab} opciones={[{ v: 'evolucion', t: 'Evolución' }, { v: 'mapa', t: 'Mapa de actividad' }, { v: 'exportar', t: 'Exportar' }]} />
+        <Link className="btn s" to="/visualizacion" title="El mapa de establecimientos está en el resumen de Visualización"><MapPinned size={14} /> Ver en el mapa</Link>
+        <Segmentado valor={tab} onCambio={setTab} opciones={[{ v: 'evolucion', t: 'Evolución' }, { v: 'exportar', t: 'Exportar' }]} />
       </div>
       {tab === 'evolucion' && <Evolucion />}
-      {tab === 'mapa' && <MapaActividad />}
       {tab === 'exportar' && <Exportar />}
     </div>
   );
@@ -44,7 +42,9 @@ export default function AnalisisPage() {
 
 function Evolucion() {
   const enReal = useFuenteOficina()?.soloLectura === true;
-  const { db, campanas, campana } = useContexto();
+  const { db: guardada, campanas, campana } = useContexto();
+  // Los mismos valores que Visualización y el Excel final: con las correcciones y revisiones de cada campaña.
+  const db = useMemo(() => vigenteDe(guardada), [guardada]);
   const [aId, setA] = useState<Id>(campana?.campanaReferenciaId ?? campanas[Math.max(0, campanas.length - 2)]?.id);
   const [bId, setB] = useState<Id>(campana?.campanaReferenciaId ? campana.id : campanas[campanas.length - 1]?.id);
   const cmp = useMemo(() => (aId && bId && aId !== bId ? compararCampanas(db, aId, bId) : null), [db, aId, bId]);
@@ -89,7 +89,7 @@ function Evolucion() {
           <span>La campaña 2026 tiene <b>{fmt(trabajo2026.filas)} filas de Excel</b>:
             {' '}{fmt(trabajo2026.conIncidencias)} con incoherencias automáticas pendientes.
             Estos registros todavía no equivalen necesariamente a locales físicos conciliados.
-            Las estadísticas de evolución proceden de los locales vinculados, no de este recuento.
+            Las estadísticas de evolución cuentan los locales vinculados, con las correcciones y revisiones ya guardadas.
             {' '}<Link to="/oficina/revision-general">Abrir revisión general</Link>.
           </span>
         </div>
@@ -222,16 +222,17 @@ function BarrasFlujo({ filas, rayado }: { filas: { t: string; v: number; c: stri
 }
 
 function GruposComparados({ a, b, anioA, anioB }: { a: Record<string, number>; b: Record<string, number>; anioA: number; anioB: number }) {
-  const grupos = TAXONOMIA.filter((n) => n.nivel === 1);
+  const sin = 'Sin clasificar';
+  const grupos = [...GRUPOS_CANONICOS, ...(a[sin] || b[sin] ? [{ codigo: '-', nombre: sin, color: '#97a3b5' }] : [])];
   const max = Math.max(1, ...Object.values(a), ...Object.values(b));
   return (
     <div className="an-grupos">
       {grupos.map((g) => (
-        <div key={g.id} className="an-grupo">
+        <div key={g.codigo} className="an-grupo">
           <span className="an-grupo-t">{g.nombre}</span>
           <div className="an-grupo-barras">
             <div className="an-gb" title={`${g.nombre} ${anioA}: ${a[g.nombre] ?? 0}`}><span style={{ width: `${((a[g.nombre] ?? 0) / max) * 100}%`, background: '#b9c2cf' }} /><em className="num">{fmt(a[g.nombre] ?? 0)}</em></div>
-            <div className="an-gb" title={`${g.nombre} ${anioB}: ${b[g.nombre] ?? 0}`}><span style={{ width: `${((b[g.nombre] ?? 0) / max) * 100}%`, background: COLOR_GRUPO[g.id] }} /><em className="num">{fmt(b[g.nombre] ?? 0)}</em></div>
+            <div className="an-gb" title={`${g.nombre} ${anioB}: ${b[g.nombre] ?? 0}`}><span style={{ width: `${((b[g.nombre] ?? 0) / max) * 100}%`, background: g.color }} /><em className="num">{fmt(b[g.nombre] ?? 0)}</em></div>
           </div>
         </div>
       ))}
@@ -246,66 +247,6 @@ function MiniPct({ v, n }: { v: number; n: number }) {
       <span className="an-minipct-b"><span style={{ width: `${p * 100}%` }} /></span>
       <span className="num">{n ? `${Math.round(p * 100)} %` : '—'}</span>
     </span>
-  );
-}
-
-function MapaActividad() {
-  const enReal = useFuenteOficina()?.soloLectura === true;
-  const { db, municipio, campana } = useContexto();
-  const ix = useIndices();
-  const ficha = useFichaLocal();
-  const fichaRef = useRef(ficha);
-  fichaRef.current = ficha;
-  const mapa = useRef<MLMap | null>(null);
-  const [listo, setListo] = useState(false);
-  const [grupo, setGrupo] = useState<string>('');
-  const [soloVacios, setSoloVacios] = useState(false);
-  const datos = useMemo(() => geojsonLocales(db, municipio.id, campana, ix), [db, municipio.id, campana, ix]);
-  const alListo = useCallback((m: MLMap) => {
-    mapa.current = m;
-    m.addSource('loc', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    m.addLayer({ id: 'loc', type: 'circle', source: 'loc', paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 8],
-      'circle-color': ['case', ['==', ['get', 'vacio'], 1], '#ffffff', ['get', 'color']],
-      'circle-stroke-color': ['case', ['==', ['get', 'vacio'], 1], '#3b4a61', '#ffffff'],
-      'circle-stroke-width': ['case', ['==', ['get', 'vacio'], 1], 1.8, 1],
-    } });
-    m.on('click', 'loc', (e: MapLayerMouseEvent) => e.features?.[0] && fichaRef.current.abrir(e.features[0].properties.localId));
-    m.on('mouseenter', 'loc', () => (m.getCanvas().style.cursor = 'pointer'));
-    m.on('mouseleave', 'loc', () => (m.getCanvas().style.cursor = ''));
-    setListo(true);
-  }, []);
-  useEffect(() => {
-    const m = mapa.current;
-    if (!m || !listo) return;
-    const g = TAXONOMIA.find((n) => n.nombre === grupo);
-    const f = datos.features.filter((x) => (soloVacios ? x.properties!.vacio === 1 : !g || x.properties!.color === COLOR_GRUPO[g.id]));
-    (m.getSource('loc') as GeoJSONSource).setData({ type: 'FeatureCollection', features: f });
-  }, [datos, grupo, soloVacios, listo]);
-
-  if (municipio.fuenteCallejero === 'sin-geometria') return <div className="vacio-estado tarjeta">{municipio.nombre} no tiene geometría en el prototipo: el mapa temático se prueba en Medina del Campo.</div>;
-  const n = datos.features.length;
-  return (
-    <div className="an-mapa tarjeta">
-      <div className="an-mapa-barra">
-        <select className="input" value={grupo} onChange={(e) => { setGrupo(e.target.value); setSoloVacios(false); }} style={{ width: 200 }}>
-          <option value="">Todos los grupos</option>
-          {TAXONOMIA.filter((t) => t.nivel === 1).map((t) => <option key={t.id}>{t.nombre}</option>)}
-        </select>
-        <label className="fila" style={{ fontSize: 13 }}><input type="checkbox" checked={soloVacios} onChange={(e) => setSoloVacios(e.target.checked)} /> Solo vacíos</label>
-        <span className="esp" />
-        <div className="an-leyenda">
-          {TAXONOMIA.filter((t) => t.nivel === 1).map((t) => <span key={t.id}><i style={{ background: COLOR_GRUPO[t.id], borderRadius: '50%' }} /> {t.nombre}</span>)}
-          <span><i style={{ background: '#fff', border: '1.5px solid #3b4a61', borderRadius: '50%' }} /> Vacío</span>
-        </div>
-      </div>
-      <div className="an-mapa-lienzo">
-        <MapaBase centro={municipio.centro!} zoom={15} onListo={alListo} />
-      </div>
-      <p className="muted" style={{ fontSize: 12, padding: '8px 14px', margin: 0 }}>
-        <Info size={12} /> {fmt(n)} locales de {campana?.nombre} (o de su campaña de referencia si aún no se han visitado). Mapa de actividad independiente del mapa de cobertura territorial (Territorio → Cobertura). {enReal ? 'Solo se dibujan locales con coordenadas registradas.' : 'Posiciones ficticias.'}
-      </p>
-    </div>
   );
 }
 

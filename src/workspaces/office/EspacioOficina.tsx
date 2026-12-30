@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, LayoutList, Lock, LockOpen, Search, ShieldCheck, Table2, X } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
+import { FuenteVigente } from '../../store/FuenteVigente';
 import { estadoOficina } from '../../domain/bloqueo';
 import { normalizar } from '../../domain/text';
 import type { FilaOficina } from '../../domain/oficina';
@@ -18,7 +19,11 @@ import { ModalCerrarRevision, ModalCronologia, ModalReabrir, ModalValidacion } f
 import '../../styles/oficina-b2.css';
 
 /** Espacio de trabajo de un itinerario (o de toda la campaña, en la vista municipal). */
-export default function EspacioOficina({ municipal = false }: { municipal?: boolean }) {
+export default function EspacioOficina(props: { municipal?: boolean }) {
+  return <FuenteVigente><Espacio {...props} /></FuenteVigente>;
+}
+
+function Espacio({ municipal = false }: { municipal?: boolean }) {
   const { db, campana, municipio, prefs } = useContexto();
   const soloLecturaReal = useFuenteOficina()?.soloLectura === true;
   const { itId } = useParams();
@@ -66,7 +71,7 @@ export default function EspacioOficina({ municipal = false }: { municipal?: bool
   if (!campana) return null;
   if (!municipal && !it) return <div className="t-info error" style={{ margin: 24 }}>Itinerario no encontrado. <Link to="/oficina">Volver a Oficina</Link></div>;
 
-  const ctx: CtxOficina = { campana, itinerario: it, alcance: it ? { itinerarioId: it.id } : undefined, bloqueado, personaId: prefs.personaId };
+  const ctx: CtxOficina = { campana, itinerario: it, alcance: it ? { itinerarioId: it.id } : undefined, bloqueado, soloConsulta: soloLecturaReal, personaId: prefs.personaId };
   const filaSel: FilaOficina | undefined = filas.find((f) => f.localId === sel) ?? filasIt.find((f) => f.localId === sel);
   const elegir = (id: Id | null) => setParam('sel', id);
   const idx = filaSel ? filas.indexOf(filaSel) : -1;
@@ -107,8 +112,8 @@ export default function EspacioOficina({ municipal = false }: { municipal?: bool
             ]}
           />
           {it && !bloqueado && <button className="btn s" onClick={() => setModal('cerrar')}><Lock size={13} /> Cerrar revisión (provisional)</button>}
-          {it && itCerrado && <button className="btn s" onClick={() => setModal('reabrir')}><LockOpen size={13} /> Reabrir</button>}
-          {it && <button className="btn s fantasma" onClick={() => setModal('validar')} title="Requiere los controles del bloque C" aria-label="Validación definitiva"><ShieldCheck size={13} /> <span className="ofi-validar-txt">Validación definitiva</span></button>}
+          {it && itCerrado && !soloLecturaReal && <button className="btn s" onClick={() => setModal('reabrir')}><LockOpen size={13} /> Reabrir</button>}
+          {it && !soloLecturaReal && <button className="btn s fantasma" onClick={() => setModal('validar')} title="Requiere los controles del bloque C" aria-label="Validación definitiva"><ShieldCheck size={13} /> <span className="ofi-validar-txt">Validación definitiva</span></button>}
         </header>
 
         {campanaCerrada && (
@@ -122,12 +127,11 @@ export default function EspacioOficina({ municipal = false }: { municipal?: bool
           </div>
         )}
 
-        {!!it && campana.anio === 2026 && soloLecturaReal && tarea === 'categorizacion' && (
-          <div className="t-info" role="note">
-            Aquí se muestran las revisiones de <b>locales físicos</b>. Las categorías revisadas por fila del Excel
-            se conservan por separado y no validan un local sin una correspondencia acreditada.
-            {' '}<Link to={`/oficina/categoria-it1?it=${encodeURIComponent(it.codigo)}`}>Ver categorización del Excel {it.codigo}</Link>.
-          </div>
+        {soloLecturaReal && (
+          <div className="t-info" role="note" style={{ margin: '8px 12px 0' }}><span>
+            Vista de consulta: muestra los datos con las correcciones y revisiones ya guardadas, los mismos que el Excel final.
+            {campana.anio === 2026 && <>{' '}Para cambiar algo, usa los pasos de {it ? it.codigo : 'cada itinerario'} en <Link to="/oficina">Oficina</Link>.</>}
+          </span></div>
         )}
 
         <nav className="ofi-tareas" aria-label="Tareas">

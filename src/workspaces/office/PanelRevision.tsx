@@ -266,7 +266,8 @@ export function PanelRevision({
         </div>
         <span className="esp" />
         {motivo && <span className="muted ofp-falta" title={`Para aprobar el registro falta: ${motivo}`}>Falta: {motivo}</span>}
-        <button className="btn s" onClick={accionDevolver} disabled={bloqueado}><Undo2 size={13} /> Devolver</button>
+        {/* En el censo real la ficha solo se consulta: la revisión se hace por fila en los pasos del itinerario. */}
+        {!oficina?.soloConsulta && <><button className="btn s" onClick={accionDevolver} disabled={bloqueado}><Undo2 size={13} /> Devolver</button>
         <button
           className="btn s primario"
           onClick={accionAprobar}
@@ -275,7 +276,7 @@ export function PanelRevision({
           title="Revisión general del registro: campo, categorización, franquicia y presencia digital"
         >
           <CheckCheck size={13} /> Aprobar registro
-        </button>
+        </button></>}
       </footer>
       {devolviendo && <ModalDevolverUno onCerrar={() => setDevolviendo(false)} onAplicar={(m) => { aplicar((d) => devolver(d, campana.id, [fila.localId], m, alcance), 'Registro devuelto para corrección'); setDevolviendo(false); }} />}
     </aside>

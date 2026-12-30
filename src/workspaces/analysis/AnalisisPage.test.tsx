@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { baseVacia } from '../../domain/db';
@@ -6,7 +6,6 @@ import type { Campana, Itinerario } from '../../domain/types';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
 import AnalisisPage from './AnalisisPage';
 
-vi.mock('../../components/mapa/MapaBase', () => ({ MapaBase: () => <div /> }));
 
 /** Datos sintéticos: un itinerario con calles y otro todavía sin ellas. */
 function exportar(campanaId: string) {

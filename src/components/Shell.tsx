@@ -4,6 +4,7 @@ import { BarChart3, ChevronDown, Database, FolderKanban, Footprints, Inbox, LogO
 import { useContexto, useFichaLocal } from '../store/contexto';
 import { useFuenteOficina } from '../store/fuenteOficina';
 import { tieneCenso } from '../store/censosReal';
+import { FuenteVigente } from '../store/FuenteVigente';
 import { FichaLocal } from '../workspaces/local/FichaLocal';
 
 const AREAS = [
@@ -94,6 +95,6 @@ export function Shell() {
         <I size={19}/><span>{txt}</span>
       </NavLink>)}
     </nav>
-    {ficha.abierto && db.locales[ficha.abierto] && <FichaLocal localId={ficha.abierto} onCerrar={ficha.cerrar}/>}
+    {ficha.abierto && db.locales[ficha.abierto] && <FuenteVigente><FichaLocal localId={ficha.abierto} onCerrar={ficha.cerrar}/></FuenteVigente>}
   </div>;
 }
