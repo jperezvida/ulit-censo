@@ -213,12 +213,16 @@ export default function RadarDigitalIT1() {
   }, [capacidad]);
   const pendientesGuardar = pendientesDe(actual?.t.decisiones ?? {}, oficialesActual);
   const retenidasV1 = Object.values(decisionesDigitalValidas(actual?.t.decisiones)).filter((d) => requiereV2(d) && !capacidad.sinEnlace && !d.url).length;
+  /** Todas las revisiones comparten la versión del censo: no se guarda aquí mientras otra cola esté enviando. */
+  const hayOtrosGuardados = () => {
+    if (!fuente?.estadoColaCategoriaIT1?.pendientes.length && !fuente?.estadoColaFranquiciaIT1?.pendientes.length) return false;
+    setMensaje('Termina primero los guardados pendientes de otras revisiones.');
+    return true;
+  };
   /** Guarda en el censo; devuelve si el servidor lo confirmó. */
   const guardarOficial = async (nuevas = pendientesGuardar): Promise<boolean> => {
     if (!actual || !campana || !permisoDigital || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || !Object.keys(nuevas).length) return false;
-    if (fuente.estadoColaCategoriaIT1?.pendientes.length || fuente.estadoColaFranquiciaIT1?.pendientes.length) {
-      setMensaje('Termina primero los guardados pendientes de otras revisiones.'); return false;
-    }
+    if (hayOtrosGuardados()) return false;
     const f = oficiales.get(actual.n.id)?.fila;
     if (!f) return false;
     guardadoEnCurso.current = true; setGuardandoDigital(true);
@@ -232,7 +236,7 @@ export default function RadarDigitalIT1() {
   };
   /** Rectificación supervisada de un campo oficial (servidor ≥ 0019), con motivo. */
   const rectificar = async (campo: CampoRadar, decision: DecisionDigitalRegistro | null, motivo: string): Promise<boolean> => {
-    if (!actual || !capacidad.rectificar || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current) return false;
+    if (!actual || !capacidad.rectificar || !fuente?.aplicarRevisionDigitalReal || !fuente.versionReal || guardadoEnCurso.current || hayOtrosGuardados()) return false;
     const f = oficiales.get(actual.n.id)?.fila;
     if (!f) return false;
     guardadoEnCurso.current = true; setGuardandoDigital(true);

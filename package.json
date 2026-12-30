@@ -2,7 +2,7 @@
   "name": "ulit-censo",
   "private": true,
   "version": "0.1.0",
-  "description": "ULIT Censo — prototipo navegable (fase 1). Datos simulados; sin servicios productivos.",
+  "description": "ULIT Censo — censos comerciales por municipio y año: trabajo de calle, revisión de oficina y análisis.",
   "type": "module",
   "scripts": {
     "predev": "node scripts/copiar-maplibre.mjs",
@@ -51,7 +51,7 @@
     "jsdom": "26.1.0",
     "tsx": "^4.23.15",
     "typescript": "^5.6.3",
-    "vite": "8.3.4",
+    "vite": "8.4.6",
     "vitest": "5.0.3"
   },
   "overrides": {

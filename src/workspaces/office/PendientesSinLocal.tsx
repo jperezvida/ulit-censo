@@ -82,7 +82,7 @@ export default function PendientesSinLocal() {
       </div>
       <div className="t-info" role="status">
         {filas.length} registros pendientes de asociación · consulta sin cambios.
-        {fuente?.soloLectura ? ' La revisión y conciliación siguen bloqueadas.' : ' La asociación requiere conciliación humana.'}
+        {fuente?.soloLectura ? ' Si lo que falla es el número de portal, se corrige en la Revisión general.' : ' La asociación requiere conciliación humana.'}
       </div>
 
       <div className="psl-controles">

@@ -6,6 +6,8 @@ import { baseVacia } from '../../domain/db';
 import { FuenteOficinaContext, useFuenteOficina } from '../../store/fuenteOficina';
 import type { BaseDatos } from '../../domain/db';
 import type { Campana, Importacion, Itinerario, RegistroOrigen, VinculoHistorico } from '../../domain/types';
+import { indiceObservaciones, indiceOcupaciones } from '../../domain/consultas';
+import { avanceCampana, filasOficina, resumenItinerarios } from '../../domain/oficina';
 import CampanasPage from './CampanasPage';
 
 /** Fixture mínimo de datos AUTÉNTICOS de forma, pero totalmente sintético y aislado de Supabase. */
@@ -43,9 +45,11 @@ function escenarioReal(): BaseDatos {
     fecha: '2026-11-07', filas: 105, estado: 'confirmada', resumen: {}, procedencia: 'importado',
   };
   db.importaciones[imp.id] = imp;
-  for (let i = 1; i <= 105; i++) {
+  // 105 filas de trabajo y 3 copias excluidas, que no cuentan como pendientes.
+  for (let i = 1; i <= 108; i++) {
     const id = `reg-${i}`;
-    const reg: RegistroOrigen = { id, importacionId: imp.id, itinerarioId: it.id, fila: i, datos: {} };
+    const reg: RegistroOrigen = { id, importacionId: imp.id, itinerarioId: it.id, fila: i, datos: {},
+      ...(i > 105 ? { exclusion: { motivo: 'Copia de otra fila', porId: 'p', fecha: '2026-11-07' } } : {}) } as RegistroOrigen;
     const vinc: VinculoHistorico = {
       id: `v-${i}`, origen: { tipo: 'registro', id },
       localId: i <= 14 ? `local-${i}` : null,
@@ -55,6 +59,10 @@ function escenarioReal(): BaseDatos {
     db.registros[id] = reg;
     db.vinculos[vinc.id] = vinc;
   }
+  // Una fila del Excel ya situada en su calle: de ahí salen las calles del itinerario.
+  db.calles.olmo = { id: 'olmo', municipioId, nombre: 'Calle del Olmo', tipoVia: 'Calle', segmentos: [], longitudM: 100, procedencia: 'osm', refsFuente: [] };
+  db.locales['local-1'] = { id: 'local-1', municipioId, direcciones: [{ calleId: 'olmo', numero: 1, desdeCampanaId: oper }], estado: 'activo', procedencia: 'importado' };
+  db.observaciones['obs-1'] = { id: 'obs-1', campanaId: oper, itinerarioId: it.id, localId: 'local-1', calleId: 'olmo', fuente: 'importacion', tipo: 'confirmado', datos: { numero: 1, vacio: true } } as BaseDatos['observaciones'][string];
   return db;
 }
 const dbPrueba = escenarioReal();
@@ -91,8 +99,9 @@ describe('Campañas con fuente real: navegación de la aplicación COMPLETA', ()
     expect(within(it1!).getByText('105 filas reales · 1 Excel')).toBeInTheDocument();
     expect(within(it1!).getByText('91 filas sin local · por conciliar')).toBeInTheDocument();
     expect(within(it1!).getByText('0 calles planificadas · 0 m')).toBeInTheDocument();
-    expect(within(it1!).getByText(/IT1: Excel incorporado; calles del itinerario todavía sin asignar/)).toBeInTheDocument();
-    expect(within(it1!).getByText(/1 itinerario\(s\) registrados · 1 Excel incorporado\(s\) · 0 calles asignadas/)).toBeInTheDocument();
+    expect(within(it1!).queryByText(/Territorio\./)).toBeNull(); // no manda a asignar calles donde no se puede
+    expect(within(it1!).getByText('IT1: sin recorrido dibujado; «Salida a calle» usa las calles de su Excel.')).toBeInTheDocument();
+    expect(within(it1!).getByText('3 filas excluidas')).toBeInTheDocument();
   });
 
   it('accede desde 2026 a Territorio original sin cambiar la campaña ni abrir una pantalla auxiliar', () => {
@@ -126,5 +135,20 @@ describe('Campañas con fuente real: navegación de la aplicación COMPLETA', ()
     expect(screen.getByTestId('destino')).toHaveTextContent('/campanas · hist-2025');
     expect(screen.queryByText('Nueva campaña')).not.toBeInTheDocument();
     expect(screen.queryByText('Contenido simulado')).not.toBeInTheDocument();
+  });
+
+  it('enseña el avance de Oficina, no unas fases siempre a cero; el censo anterior no lleva avance', () => {
+    render(<AppRealDePrueba />);
+    const it1 = screen.getByText('Censo Medina 2026').closest('article')!;
+    const esperado = avanceCampana(resumenItinerarios(dbPrueba, 'oper-2026', filasOficina(dbPrueba, 'oper-2026', { obs: indiceObservaciones(dbPrueba), ocu: indiceOcupaciones(dbPrueba) })));
+    expect(esperado.map((p) => p.titulo)).toEqual(['Trabajo de campo', 'Revisión general', 'Categorización', 'Presencia digital', 'Franquicias']);
+    for (const p of esperado) {
+      const total = p.c.hechos + p.c.pendientes;
+      const paso = within(it1).getByText(p.titulo).closest('.fase')!;
+      expect(paso).toHaveTextContent(total ? `${p.c.hechos} de ${total} ${p.hechos}` : 'Sin datos');
+    }
+    expect(within(it1).queryByText('Validación')).toBeNull();
+    const hist = screen.getByText('Censo histórico Medina 2025').closest('article')!;
+    expect(hist.querySelector('.fase')).toBeNull();
   });
 });

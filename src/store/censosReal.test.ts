@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -9,9 +9,10 @@ import { crearCampana } from '../domain/municipios';
 import { verificarEspacio } from '../domain/espacios';
 import { validarDestinoExcel } from '../domain/flujoExcelReal';
 import { terminarCenso } from '../domain/cicloCenso';
-import { baseMunicipio, consultarCensos, guardarCensos, MUNICIPIOS_DISPONIBLES, prepararExceles } from './censosReal';
+import { baseMunicipio, consultarCensos, crearMunicipioConCenso, guardarCensos, MUNICIPIOS_DISPONIBLES, prepararExceles, tieneCenso } from './censosReal';
 import { esEspacioMunicipio, leerEspacioPaginado } from './lecturaPaginada';
-import { ConflictoRemoto, type Cambio } from './almacenSupabase';
+import { aplicarCambios, ConflictoRemoto, diferencia, type Cambio } from './almacenSupabase';
+import { baseVacia, type BaseDatos } from '../domain/db';
 
 /** Municipios nuevos (0023): callejero público de Valladolid y Excel con negocios INVENTADOS. */
 beforeAll(() => {
@@ -90,5 +91,79 @@ describe('Municipios nuevos', () => {
     const s = servidor(() => ({}));
     await expect(leerEspacioPaginado(s.cliente, 'real-otra-cosa')).rejects.toThrow(/fuera del alcance/);
     expect(s.llamadas).toEqual([]);
+  });
+});
+
+/** Servidor de mentira con lo que importa de 0023: versión por espacio, alta única y un censo por año. */
+function servidorCensos() {
+  const e = { version: 0, creado: false, db: null as BaseDatos | null, partes: [] as Cambio[], operaciones: [] as string[] };
+  const cortar = { antes: '', despues: '' }; // operación en la que se corta la red, antes o después de guardar
+  const red = { error: { message: 'TypeError: Failed to fetch' } };
+  const atender = (nombre: string, a: Record<string, unknown>): { data?: unknown; error?: { code?: string; message: string } } => {
+    if (nombre === 'ulit_censo_capacidad_censos') return { data: { reglas: 23, puedeCrear: true, espacios: e.creado ? [{ id: ESP, nombre: 'Valladolid', version: e.version, rol: 'administrador', personaId: P, gestionCensos: true }] : [] } };
+    if (nombre === 'ulit_censo_mis_espacios') return { data: [{ espacio_id: ESP, tipo: 'real', version: e.version, escritura_habilitada: false, rol: 'administrador', persona_id: P }] };
+    if (nombre === 'ulit_censo_crear_municipio') {
+      if (e.version > 0) return { error: { code: '23505', message: 'ULIT Censo: ese municipio ya existe' } };
+      e.creado = true;
+      return { data: { espacioId: ESP, personaId: P, version: 0 } };
+    }
+    if (nombre === 'ulit_censo_lote_subir') { if (a.p_parte === 0) e.partes = []; e.partes.push(...(a.p_cambios as Cambio[])); return {}; }
+    if (nombre === 'ulit_censo_guardar_censos') {
+      const op = String(a.p_operacion);
+      if (cortar.antes === op) { cortar.antes = ''; return red; }
+      if (a.p_version_esperada !== e.version) return { error: { code: 'PT409', message: 'otra versión' } };
+      e.db = aplicarCambios(e.db ?? baseVacia(), e.partes);
+      e.version++; e.operaciones.push(op);
+      if (cortar.despues === op) { cortar.despues = ''; return red; }
+      return { data: e.version };
+    }
+    if (nombre === 'ulit_censo_leer_parte') {
+      const todos = diferencia(null, e.db!).sort((x, y) => (x.c < y.c ? -1 : x.c > y.c ? 1 : x.id < y.id ? -1 : 1));
+      const desde = todos.findIndex((x) => x.c > String(a.p_despues_coleccion) || (x.c === a.p_despues_coleccion && x.id > String(a.p_despues_id)));
+      const items = desde < 0 ? [] : todos.slice(desde, desde + Number(a.p_limite));
+      return { data: { version: e.version, cantidad: items.length, items } };
+    }
+    return { error: { message: `sin preparar: ${nombre}` } };
+  };
+  const rpc = async (nombre: string, args: Record<string, unknown> = {}) => ({ data: null, error: null, ...atender(nombre, args) });
+  return { cliente: { rpc } as unknown as SupabaseClient, e, cortar };
+}
+
+describe('Alta de un municipio cortada a mitad', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const crear = (c: SupabaseClient) => crearMunicipioConCenso(c, MUNICIPIOS_DISPONIBLES[0], 2026, 'Persona de Prueba');
+  const conCallejero = () => vi.stubGlobal('fetch', async () => ({ ok: true, text: async () => texto }));
+  const completo = (e: ReturnType<typeof servidorCensos>['e']) => {
+    expect(e.operaciones).toEqual(['alta', 'censo']);
+    expect(e.version).toBe(2);
+    expect(Object.values(e.db!.campanas).map((c) => c.anio)).toEqual([2026]);
+    expect(verificarEspacio(e.db!, 'real')).toEqual([]);
+  };
+
+  it('sin cortes, da de alta y abre el censo', async () => {
+    conCallejero();
+    const s = servidorCensos();
+    expect(await crear(s.cliente)).toBe(ESP);
+    completo(s.e);
+  });
+
+  it.each([
+    ['se corta antes de guardar el alta', { antes: 'alta', despues: '' }],
+    ['el alta se guarda pero no llega la respuesta', { antes: '', despues: 'alta' }],
+    ['se corta antes de guardar el censo', { antes: 'censo', despues: '' }],
+    ['el censo se guarda pero no llega la respuesta', { antes: '', despues: 'censo' }],
+  ])('%s: al repetir continúa y no duplica nada', async (_t, corte) => {
+    conCallejero();
+    const s = servidorCensos();
+    Object.assign(s.cortar, corte);
+    await expect(crear(s.cliente)).rejects.toThrow(/Failed to fetch/);
+    expect(await crear(s.cliente)).toBe(ESP);
+    completo(s.e);
+  });
+
+  it('con el alta a medias el municipio no se ofrece para abrir; Medina siempre', () => {
+    expect(tieneCenso({ version: 1, gestionCensos: true })).toBe(false);
+    expect(tieneCenso({ version: 2, gestionCensos: true })).toBe(true);
+    expect(tieneCenso({ version: 1, gestionCensos: false })).toBe(true);
   });
 });

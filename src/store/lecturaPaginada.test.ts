@@ -38,16 +38,16 @@ function servidor(filas: number, opcion: 'normal'|'ausente'|'conflicto' = 'norma
 }
 
 describe('Lectura paginada del censo real', () => {
-  it('reconstruye todas las entidades y su raíz sin duplicados, por lotes de 250', async () => {
-    const { cliente, rpc } = servidor(817);
+  it('reconstruye todas las entidades y su raíz sin duplicados, por lotes de 1.000', async () => {
+    const { cliente, rpc } = servidor(2817);
     const progreso: number[] = [];
     const resultado = await leerEspacioPaginado(cliente, ESPACIO, undefined, (n) => progreso.push(n));
-    expect(Object.keys(resultado.db.registros)).toHaveLength(817);
+    expect(Object.keys(resultado.db.registros)).toHaveLength(2817);
     expect(resultado.db.meta.espacioId).toBe(ESPACIO);
     expect(resultado.info.version).toBe(8);
     expect(resultado.info.escrituraHabilitada).toBe(false);
-    expect(progreso).toEqual([250, 500, 750, 818]);
-    expect(rpc).toHaveBeenCalledTimes(5);
+    expect(progreso).toEqual([1000, 2000, 2818]);
+    expect(rpc).toHaveBeenCalledTimes(4);
     expect(rpc).not.toHaveBeenCalledWith('ulit_censo_aplicar', expect.anything());
   });
   it('se detiene si falta la RPC nueva, sin entregar datos parciales', async () => {

@@ -440,11 +440,21 @@
 .barra-sup .ctx { max-width: 100%; min-width: 0; }
 .ctx-mun, .ctx-camp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ctx-camp { max-width: 240px; }
-.barra-sup .espacios { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.barra-sup .espacios { flex: 1 1 auto; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.espacio { flex: none; }
 .espacio span { white-space: nowrap; }
+/* El menú se ve entero de 1181 px en adelante: primero se quita lo accesorio (versión y «Datos
+   reales»; hasta 1280 px, también los iconos). Si aun así no cupiera, se desplaza en vez de cortarse. */
 @media (max-width: 1680px) {
   .version-app,
-  .barra-der .btn .ocultar-m { display: none; }
+  .sim-global { display: none; }
+}
+@media (min-width: 1181px) and (max-width: 1680px) {
+  .barra-sup { gap: 12px; }
+  .espacio { padding: 0 10px; }
+}
+@media (min-width: 1181px) and (max-width: 1280px) {
+  .espacio svg { display: none; }
 }
 @media (max-width: 1400px) {
   .ctx-camp { display: none; }

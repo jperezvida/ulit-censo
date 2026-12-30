@@ -47,6 +47,8 @@ export interface FuenteOficina {
   /** Municipios a los que accede la cuenta. `null`: el servidor no tiene la migración 0023. */
   censos?: CapacidadCensos | null;
   elegirEspacio?: (espacioId: string) => Promise<void>;
+  /** Cierra la sesión. Falla si quedan decisiones por guardar. */
+  salir?: () => Promise<void>;
 }
 
 export const FuenteOficinaContext = createContext<FuenteOficina | null>(null);

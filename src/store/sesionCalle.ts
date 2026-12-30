@@ -20,6 +20,16 @@ export function cargarSesion(campanaId: Id, itinerarioId: Id): SesionCalle | nul
   }
 }
 
+/** Lo guardado en este móvil que no se puede abrir (dañado o de otra versión), tal cual, para no pisarlo sin copia. */
+export function sesionIlegible(campanaId: Id, itinerarioId: Id): string | null {
+  try {
+    const t = window.localStorage.getItem(claveSesion(campanaId, itinerarioId));
+    return t && !cargarSesion(campanaId, itinerarioId) ? t : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Guarda y comprueba leyendo de vuelta. Devuelve false si el móvil no lo ha guardado. */
 export function guardarSesion(s: SesionCalle): boolean {
   try {

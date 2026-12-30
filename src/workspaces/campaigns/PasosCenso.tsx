@@ -6,7 +6,7 @@ import { useFuenteOficina } from '../../store/fuenteOficina';
 import { clienteServidor } from '../../store/clienteSupabase';
 import { leerCensoReal } from '../../store/importacionExcelReal';
 import {
-  anadirPersona, crearMunicipioConCenso, guardarCensos, MUNICIPIOS_DISPONIBLES, prepararExceles, type ExcelElegido, type PasoExcel,
+  anadirPersona, crearMunicipioConCenso, espacioDeMunicipio, guardarCensos, MUNICIPIOS_DISPONIBLES, prepararExceles, tieneCenso, type ExcelElegido, type PasoExcel,
 } from '../../store/censosReal';
 import { importacionesDeCampana, itinerariosDe } from '../../domain/campanaOperativa';
 import { censoTerminado, claseCampana } from '../../domain/municipios';
@@ -18,7 +18,10 @@ import { leerBytes } from '../espacios/leerArchivo';
 import { Modal, fmt } from '../../components/ui';
 import '../../styles/incorporacion.css';
 
-const texto = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const texto = (e: unknown) => {
+  const t = e instanceof Error ? e.message : String(e);
+  return /failed to fetch|networkerror|load failed/i.test(t) ? 'Se ha cortado la conexión. Inténtalo de nuevo.' : t;
+};
 const cliente = () => {
   const c = clienteServidor();
   if (!c) throw new Error('No hay conexión con el servidor.');
@@ -29,7 +32,7 @@ const cliente = () => {
 export function AnadirMunicipio() {
   const fuente = useFuenteOficina();
   const [abierto, setAbierto] = useState(false);
-  const libres = MUNICIPIOS_DISPONIBLES.filter((m) => !fuente?.censos?.espacios.some((e) => e.id === `real-municipio-${m.ine}` && e.version > 1));
+  const libres = MUNICIPIOS_DISPONIBLES.filter((m) => !fuente?.censos?.espacios.some((e) => e.id === espacioDeMunicipio(m.ine) && tieneCenso(e)));
   if (!fuente?.censos?.puedeCrear || !fuente.elegirEspacio || !libres.length) return null;
   return <>
     <button className="btn primario" onClick={() => setAbierto(true)}><Plus size={16} /> Añadir municipio</button>
@@ -44,6 +47,7 @@ function NuevoMunicipio({ libres, onCerrar }: { libres: (typeof MUNICIPIOS_DISPO
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const anioOk = /^20\d{2}$/.test(anio);
+  const aMedias = fuente.censos?.espacios.some((e) => e.id === espacioDeMunicipio(ine) && e.version > 0);
   const crear = async () => {
     setOcupado(true); setError('');
     try {
@@ -66,6 +70,7 @@ function NuevoMunicipio({ libres, onCerrar }: { libres: (typeof MUNICIPIOS_DISPO
           <input id="nm-anio" className="input num" inputMode="numeric" value={anio} onChange={(e) => setAnio(e.target.value.trim())} /></div>
       </div>
       <p className="muted" style={{ marginTop: 14 }}>Después subirás los Excel de ese censo, lo darás por terminado y empezarás el del año siguiente.</p>
+      {aMedias && <div className="t-info" role="note">El alta de este municipio quedó a medias. Al crearlo se continúa donde se quedó.</div>}
       {error && <div className="t-info error" role="alert"><AlertTriangle size={15} />{error}</div>}
     </Modal>
   );
@@ -91,7 +96,7 @@ export function PasosCenso() {
           <div className="col" style={{ gap: 10 }}>
             <p style={{ margin: 0 }}>{itinerariosDe(db, campana.id).length} itinerarios listos, con los locales de {db.campanas[campana.campanaReferenciaId!]?.anio} como punto de partida.</p>
             <div><Link className="btn primario" to="/salida"><Footprints size={16} /> Salir a la calle</Link></div>
-            <p className="muted" style={{ margin: 0 }}>Lo que anotes en la calle se guarda en el móvil y se descarga en Excel. Todavía no se puede pasar a Oficina desde aquí.</p>
+            <p className="muted" style={{ margin: 0 }}>Lo que anotes en la calle se guarda en el móvil y se descarga como archivo (también en CSV, que se abre con Excel). Todavía no se puede pasar a Oficina.</p>
           </div>)
           : puede ? <><SubirExceles /><TerminarCenso /></> : <p className="muted">La coordinación está subiendo los Excel de {municipio.nombre}.</p>}
       {fuente.roles.includes('administrador') && <Equipo />}

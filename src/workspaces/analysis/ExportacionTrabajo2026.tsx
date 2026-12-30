@@ -4,7 +4,6 @@ import { Download } from 'lucide-react';
 import type { BaseDatos } from '../../domain/db';
 import type { Id, Itinerario } from '../../domain/types';
 import { exportarRevisionGeneral } from '../../domain/exportacionRevisionGeneral';
-import { descargarXlsxRevisionGeneral, generarXlsxRevisionGeneral } from '../../domain/exportacionRevisionXlsx';
 import { fmt } from '../../components/ui';
 
 export function ExportacionTrabajo2026({ db, campanaId, its, municipio }: {
@@ -24,6 +23,7 @@ export function ExportacionTrabajo2026({ db, campanaId, its, municipio }: {
     setError('');
     setGenerando(true);
     try {
+      const { generarXlsxRevisionGeneral, descargarXlsxRevisionGeneral } = await import('../../domain/exportacionRevisionXlsx');
       const bytes = await generarXlsxRevisionGeneral(trabajo);
       descargarXlsxRevisionGeneral(nombre, bytes);
     } catch (e) {

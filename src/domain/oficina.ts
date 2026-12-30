@@ -300,6 +300,30 @@ export function resumenItinerarios(db: BaseDatos, campanaId: Id, filas: FilaOfic
   return out;
 }
 
+export type FaseOficina = 'campo' | 'revision' | 'categorizacion' | 'digital' | 'franquicias';
+export interface PasoOficina { fase: FaseOficina; titulo: string; c: Contador; hechos: string }
+
+/** Pasos del trabajo de un itinerario. Con Excel incorporado se cuenta por fila; sin él, por local físico. */
+export function pasosItinerario(r: ResumenItinerario): PasoOficina[] {
+  return [
+    { fase: 'campo', titulo: 'Trabajo de campo', c: r.campo, hechos: 'registrados' },
+    ...(r.revisionGeneral ? [{ fase: 'revision' as const, titulo: 'Revisión general', c: r.revisionGeneral, hechos: 'correctas' }] : []),
+    { fase: 'categorizacion', titulo: 'Categorización', c: r.categorizacionExcel ?? r.categorizacion, hechos: 'revisados' },
+    { fase: 'digital', titulo: 'Presencia digital', c: r.digitalExcel ?? r.digital, hechos: 'revisados' },
+    { fase: 'franquicias', titulo: 'Franquicias', c: r.franquiciasExcel ?? r.franquicias, hechos: 'revisados' },
+  ];
+}
+
+/** Avance de la campaña: la suma de los pasos de sus itinerarios, con las mismas cifras que enseña Oficina. */
+export function avanceCampana(resumenes: ResumenItinerario[]): PasoOficina[] {
+  const suma = new Map<FaseOficina, PasoOficina>();
+  for (const p of resumenes.filter((r) => r.itinerarioId).flatMap(pasosItinerario)) {
+    const s = suma.get(p.fase);
+    suma.set(p.fase, { ...p, c: { hechos: (s?.c.hechos ?? 0) + p.c.hechos, pendientes: (s?.c.pendientes ?? 0) + p.c.pendientes } });
+  }
+  return [...suma.values()];
+}
+
 /** Calles (tramos) de un itinerario con su cobertura: una calle sin locales conserva su estado. */
 export function callesDeItinerario(db: BaseDatos, it: Itinerario, filas: FilaOficina[]) {
   return it.tramos.map((t) => {

@@ -68,4 +68,28 @@ describe('Pasos del censo en un municipio nuevo', () => {
     ver(f, <OficinaPage />);
     expect(screen.getByText(/todavía no está disponible/)).toBeInTheDocument();
   });
+  it('un alta a medias no se ofrece para abrir, pero sí para terminarla', () => {
+    const f = fuente({ gestion: false, crear: true, rol: 'administrador' });
+    f.db.meta.espacioId = 'real-medina-del-campo-2026';
+    f.censos!.espacios.push({ id: 'real-municipio-47186', nombre: 'Valladolid', version: 1, rol: 'administrador', personaId: 'p', gestionCensos: true });
+    const { unmount } = ver(f);
+    expect(screen.queryByText('Abrir este municipio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir municipio' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('quedó a medias');
+    unmount();
+    ver(f, <Shell />);
+    fireEvent.click(screen.getByRole('button', { name: /Villa de Prueba/ }));
+    expect(screen.queryByRole('button', { name: 'Valladolid' })).toBeNull();
+  });
+  it('cualquier persona puede cerrar la sesión, confirmándolo antes', () => {
+    const f = { ...fuente({ rol: 'investigador' }), salir: vi.fn(async () => undefined) };
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    ver(f, <Shell />);
+    expect(screen.queryByRole('button', { name: /Administración/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(f.salir).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(f.salir).toHaveBeenCalledTimes(1);
+    confirmar.mockRestore();
+  });
 });

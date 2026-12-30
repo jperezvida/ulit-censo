@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import '../../styles/acceso.css';
 
 interface Props {
@@ -13,12 +13,16 @@ interface Props {
   onContrasena: (valor: string) => void;
   onEntrar: (evento: FormEvent<HTMLFormElement>) => void;
   onReintentar: () => void;
+  /** Otros municipios de la cuenta, para no quedarse bloqueado si uno no se puede abrir. */
+  otros: { id: string; nombre: string }[];
+  onAbrir: (espacioId: string) => void;
+  onSalir: () => void;
 }
 
 /** Acceso de la aplicación real. La decoración no es un mapa ni muestra datos del censo. */
 export default function PantallaAcceso({
   cargando, faseCarga, sinSesion, error, correo, contrasena,
-  onCorreo, onContrasena, onEntrar, onReintentar,
+  onCorreo, onContrasena, onEntrar, onReintentar, otros, onAbrir, onSalir,
 }: Props) {
   const [claveVisible, setClaveVisible] = useState(false);
 
@@ -70,7 +74,7 @@ export default function PantallaAcceso({
         </svg>
 
         <div className="acceso-pie-presentacion">
-          <span>MEDINA DEL CAMPO <span className="acceso-separador">/</span> CENSO 2026</span>
+          <span>CENSOS COMERCIALES <span className="acceso-separador">/</span> POR MUNICIPIO Y AÑO</span>
           <span className="acceso-pin" aria-hidden="true"><span/></span>
         </div>
       </section>
@@ -117,11 +121,17 @@ export default function PantallaAcceso({
                 <span>Entrar en ULIT Censo</span>
                 <ArrowRight size={17} aria-hidden="true"/>
               </button>
-            </form> : <button className="acceso-entrar" type="button" onClick={onReintentar}>
-              <RefreshCw size={18} aria-hidden="true"/>
-              <span>Comprobar acceso de nuevo</span>
-              <ArrowRight size={17} aria-hidden="true"/>
-            </button>}
+            </form> : <>
+              <button className="acceso-entrar" type="button" onClick={onReintentar}>
+                <RefreshCw size={18} aria-hidden="true"/>
+                <span>Comprobar acceso de nuevo</span>
+                <ArrowRight size={17} aria-hidden="true"/>
+              </button>
+              <div className="acceso-salidas">
+                {otros.map((e) => <button key={e.id} type="button" className="btn" onClick={() => onAbrir(e.id)}>Abrir {e.nombre}</button>)}
+                <button type="button" className="btn" onClick={onSalir}><LogOut size={15} aria-hidden="true"/> Cerrar sesión</button>
+              </div>
+            </>}
           </>}
           <div className="acceso-privacidad">
             <ShieldCheck size={17} aria-hidden="true"/>

@@ -76,7 +76,7 @@
 }
 .fases {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 16px;
   padding: 12px 0;
   border-top: 1px dashed var(--linea);
