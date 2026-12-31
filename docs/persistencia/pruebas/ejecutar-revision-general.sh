@@ -38,4 +38,7 @@ q -f "$SQL/20261203_0019_revision_digital_v2_2026.sql"
 q -f "$P/revision_digital_v2_2026.sql"
 q -f "$SQL/20261217_0020_revisiones_todos_itinerarios_2026.sql"
 q -f "$P/revisiones_todos_itinerarios_2026.sql"
-echo '✓ Fase 1, categorización, franquicias y revisión digital: migraciones 0010–0020 verificadas en PostgreSQL 17 aislado'
+q -f "$SQL/20261226_0023_municipios_y_censos.sql"
+q -f "$SQL/20261231_0024_ciclo_del_censo.sql"
+q -f "$P/ciclo_del_censo.sql"
+echo '✓ Fase 1, categorización, franquicias y revisión digital: migraciones 0010–0020, 0023 y 0024 verificadas en PostgreSQL 17 aislado'

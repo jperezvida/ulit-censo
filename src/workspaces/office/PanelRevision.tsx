@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, CheckCheck, Clock, Copy, ExternalLink, GitMerge, Lo
 import { useContexto, useFichaLocal } from '../../store/contexto';
 import { useAplicar } from '../../store/fuenteOficina';
 import { actualizarRevisiones, aprobar, devolver, editarNegocio, esDudosa, motivoNoAprobable, type FilaOficina } from '../../domain/oficina';
+import { anotacionesDeCalle } from '../../domain/calleAOficina';
 import { useCtxOficina } from './contextoOficina';
 import { parseNumeroDigital } from './tabla/columnas';
 import { DEF_VARIABLE, GRUPOS_DIGITALES, VARIABLES_ADICIONALES, esExigible, estadoDigital, numeroRedes, problemasDigitales, registrarDatoDigital, revisionDigitalAnterior, revisionDigitalEn, verificarDigital } from '../../domain/digital';
@@ -145,6 +146,7 @@ export function PanelRevision({
               {fmtFecha(fila.obs.fecha)} · {fila.obs.fuente === 'campo-app' ? 'app' : fila.obs.fuente}{fila.obs.investigadorId ? ` · ${db.personas[fila.obs.investigadorId]?.nombre ?? ''}` : ''}{fila.obs.nota ? ' · 💬' : ''}
             </span>
           )}
+          {anotacionesDeCalle(db.registros[fila.obs?.registroId ?? '']).map((a) => <span key={a.titulo} className="ofp-obs"><b>{a.titulo}:</b> {a.valor}</span>)}
           {r.validacion === 'devuelta' && <span className="chip error" title={r.motivoDevolucion}>Devuelto: {r.motivoDevolucion}</span>}
           {fila.situacion === 'pendiente-visita' && <span className="chip" title={`Se muestran los datos de ${db.campanas[ref ?? '']?.anio ?? 'referencia'}`}>Pendiente de visita</span>}
           {bloqueado && <span className="chip aviso"><Lock size={11} /> Solo lectura</span>}

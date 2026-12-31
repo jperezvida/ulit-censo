@@ -1,28 +1,31 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, CircleSlash, DoorOpen, Download, Flag, PencilLine, Phone, Plus, Ruler, Search, Send, Share2,
+  ArrowLeft, Check, ChevronLeft, ChevronRight, CircleSlash, DoorOpen, Download, Flag, MessageSquareText, PencilLine, Phone, Plus, Ruler, Search, Send, Share2,
   Store, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import '../../styles/apie.css';
 import { useContexto } from '../../store/contexto';
 import {
-  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, borrarNuevo, buscarCategorias, buscarEnSesion, corregir, csvSesion, desmarcar, editarNuevo, filasCalle, filasDe, ladoDe, ladosDe,
+  GRUPOS_CATEGORIA, RESULTADO_TXT, anadirNuevo, anotar, notaDe, borrarNuevo, buscarCategorias, buscarEnSesion, corregir, csvSesion, desmarcar, editarNuevo, filasCalle, filasDe, ladoDe, ladosDe,
   leerSesion, marcar, marcarExportado, numeroSugerido, progreso, terminarCalle,
   type Categoria, type DatosNuevo, type Encontrado, type Fila, type ItemCalle, type Lado, type Marca, type Nuevo, type Resultado, type SesionCalle,
 } from '../../domain/aPieDeCalle';
 import { cargarSesion, guardarSesion, pedirGuardadoPersistente } from '../../store/sesionCalle';
+import { useFuenteOficina } from '../../store/fuenteOficina';
+import { itinerarioEnOficina } from '../../domain/calleAOficina';
 import { descargar } from '../espacios/Respaldo';
 import { leerTexto } from '../espacios/leerArchivo';
+import { PasarAOficina, puedePasarCalle } from './PasarAOficina';
 
 /**
  * «A pie de calle»: la lista de la profase en el móvil. Un toque para «Está», otro para «No está» (y qué hay
- * ahora), «+» para anotar negocios y locales vacíos nuevos. Todo se guarda en este móvil al momento y se envía
- * a la oficina como archivo. No escribe en el censo.
+ * ahora), «+» para anotar negocios y locales vacíos nuevos. Todo se guarda en este móvil al momento. Al acabar,
+ * la coordinación lo pasa a Oficina desde aquí; el resto del equipo lo envía como archivo.
  */
 export default function APieDeCalle() {
   const { itId = '' } = useParams();
-  const { campana } = useContexto();
+  const { db, campana } = useContexto();
   const campanaId = campana?.id ?? '';
   const [sesion, setSesion] = useState<SesionCalle | null>(() => (campanaId ? cargarSesion(campanaId, itId) : null));
   const [guardado, setGuardado] = useState<'ok' | 'error'>('ok');
@@ -188,10 +191,11 @@ export default function APieDeCalle() {
         </div>
       </header>
 
+      {itinerarioEnOficina(db, campanaId, itId) && <p className="ap-entregado" role="note">{sesion.codigo} ya está en Oficina: lo que anotes ahora solo queda en este móvil.</p>}
       <ol className="ap-lista" aria-label={`${calle?.nombre ?? ''} · ${modo === 'todos' ? 'Todos' : LADO_TXT[lado]}`}>
         {filas.length === 0 && <li className="ap-nada">No hay nada previsto {modo === 'todos' ? 'en esta calle' : 'en esta acera'}. Anote lo que vea con los botones de abajo.</li>}
         {filas.map((f) => f.clase === 'item'
-          ? <TarjetaItem key={f.item.id} fila={f}
+          ? <TarjetaItem key={f.item.id} fila={f} nota={notaDe(sesion, f.item.id)} anotar={() => setHoja({ tipo: 'nota', item: f.item })}
               esta={() => aplicar(marcar(sesion, f.item.id, { tipo: 'esta' }, ahora()), `«${f.item.nombre}»: está`)}
               noEsta={() => setHoja({ tipo: 'no-esta', item: f.item })}
               cambiar={() => aplicar(desmarcar(sesion, f.item.id, ahora()), `«${f.item.nombre}»: pendiente otra vez`)}
@@ -283,6 +287,7 @@ type HojaTipo =
   | { tipo: 'otro'; item: ItemCalle }
   | { tipo: 'vacio'; item: ItemCalle }
   | { tipo: 'corregir'; item: ItemCalle; marca?: Marca }
+  | { tipo: 'nota'; item: ItemCalle }
   | { tipo: 'nuevo-negocio'; nuevo?: Nuevo }
   | { tipo: 'nuevo-vacio'; nuevo?: Nuevo }
   | { tipo: 'oficina' };
@@ -293,22 +298,25 @@ const tituloHoja = (h: HojaTipo) => {
     case 'otro': return 'Ahora hay otro negocio';
     case 'vacio': return 'Local vacío';
     case 'corregir': return `Corregir «${h.item.nombre}»`;
+    case 'nota': return `Nota de «${h.item.nombre}»`;
     case 'nuevo-negocio': return h.nuevo ? 'Editar negocio nuevo' : 'Negocio nuevo';
     case 'nuevo-vacio': return h.nuevo ? 'Editar local vacío' : 'Local vacío nuevo';
     case 'oficina': return 'Enviar a la oficina';
   }
 };
 
-const numeroTxt = (n: number | null) => (n === null ? 's/n' : String(n));
+const numeroTxt = (n: number | null, sufijo = '') => (n === null ? 's/n' : `${n}${sufijo}`);
 
-function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: { fila: Extract<Fila, { clase: 'item' }>; esta: () => void; noEsta: () => void; cambiar: () => void; corregir: () => void }) {
+function TarjetaItem({ fila, nota, anotar: abrirNota, esta, noEsta, cambiar, corregir: abrirCorregir }: { fila: Extract<Fila, { clase: 'item' }>; nota?: string; anotar: () => void; esta: () => void; noEsta: () => void; cambiar: () => void; corregir: () => void }) {
   const { item, marca, numero } = fila;
   const r = marca?.resultado;
   const nombre = marca?.correccion?.nombre ?? item.nombre;
   const categoria = marca?.correccion?.categoria?.nombre ?? item.categoria;
+  const portal = numeroTxt(numero, marca?.correccion?.numero !== undefined ? undefined : item.sufijo);
+  const botonNota = <button className="ap-mini" onClick={abrirNota} aria-label={`Nota de ${nombre}`}><MessageSquareText size={15} /> Nota</button>;
   return (
     <li className={`ap-tarjeta ${r ? `r-${r.tipo}` : 'pendiente'}`} data-clave={item.id} data-num={numero ?? undefined}>
-      <div className="ap-num" aria-label={`Número ${numeroTxt(numero)}`}>{numeroTxt(numero)}</div>
+      <div className="ap-num" aria-label={`Número ${portal}`}>{portal}</div>
       <div className="ap-cuerpo">
         <div className="ap-nombre">
           <b className={r && r.tipo !== 'esta' ? 'tachado' : ''}>{nombre}</b>
@@ -319,11 +327,14 @@ function TarjetaItem({ fila, esta, noEsta, cambiar, corregir: abrirCorregir }: {
           {item.situacion === 'vacio-anterior' && <span className="ap-etq">Vacío en el censo anterior</span>}
           {item.situacion === 'sin-rastro' && <span className="ap-etq">Del censo anterior</span>}
           {item.dudoso && <span className="ap-etq dudoso">Ubicación dudosa</span>}
+          {!r && botonNota}
         </div>
+        {nota && <p className="ap-nota-local">{nota}</p>}
         {r ? (
           <div className="ap-hecho">
             <span className="ap-estado">{r.tipo === 'esta' ? <Check size={16} /> : r.tipo === 'vacio' ? <DoorOpen size={16} /> : r.tipo === 'otro' ? <Store size={16} /> : <CircleSlash size={16} />} <span>{r.tipo === 'esta' ? RESULTADO_TXT.esta : resumenResultado(r)}{marca?.correccion ? ' (corregido)' : ''}</span></span>
             <span className="ap-acciones">
+              {botonNota}
               {r.tipo === 'esta' && <button className="ap-mini" onClick={abrirCorregir} aria-label={`Corregir ${nombre}`}><PencilLine size={15} /> Corregir</button>}
               <button className="ap-mini" onClick={cambiar} aria-label={`Cambiar ${nombre}`}><Undo2 size={15} /> Cambiar</button>
             </span>
@@ -360,6 +371,7 @@ function TarjetaNuevo({ nuevo, editar }: { nuevo: Nuevo; editar: () => void }) {
           {nuevo.superficieM2 && <span>{fmtNum(nuevo.superficieM2)} m²</span>}
           {nuevo.refCatastral && <span>Catastro {nuevo.refCatastral}</span>}
         </div>
+        {nuevo.nota && <p className="ap-nota-local">{nuevo.nota}</p>}
         <div className="ap-hecho"><button className="ap-mini" onClick={editar} aria-label={`Editar ${nuevo.nombre ?? 'local vacío'} ${numeroTxt(nuevo.numero)}`}><PencilLine size={15} /> Editar</button></div>
       </div>
     </li>
@@ -368,13 +380,16 @@ function TarjetaNuevo({ nuevo, editar }: { nuevo: Nuevo; editar: () => void }) {
 
 function Hoja({ titulo, cerrar, children }: { titulo: string; cerrar: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const alCerrar = useRef(cerrar);
+  alCerrar.current = cerrar;
+  // Solo al abrir: si se repitiera al redibujar la pantalla, el cursor saltaría al primer campo mientras se escribe.
   useEffect(() => {
     const anterior = document.activeElement as HTMLElement | null;
     const t = setTimeout(() => ref.current?.querySelector<HTMLElement>('input, button.ap-opcion, button.btn')?.focus(), 30);
-    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') alCerrar.current(); };
     document.addEventListener('keydown', tecla);
     return () => { clearTimeout(t); document.removeEventListener('keydown', tecla); anterior?.focus?.(); };
-  }, [cerrar]);
+  }, []);
   return (
     <div className="ap-velo" onClick={(e) => { if (e.target === e.currentTarget) cerrar(); }}>
       <div className="ap-hoja" role="dialog" aria-modal="true" aria-label={titulo} ref={ref}>
@@ -405,22 +420,25 @@ function ContenidoHoja({ hoja, sesion, calleId, lado, cerrar, setHoja, aplicar, 
       );
     }
     case 'otro':
-      return <FormNegocio conNumero={false} guardarTxt="Guardar" onGuardar={(d) => {
+      return <FormNegocio conNumero={false} guardarTxt="Guardar" inicial={{ nota: notaDe(sesion, hoja.item.id) }} onGuardar={(d) => {
         const s = marcar(sesion, hoja.item.id, { tipo: 'otro', nombre: d.nombre ?? '', categoria: d.categoria, telefono: d.telefono }, ahora());
         if (s === sesion) return false;
-        aplicar(s, `Nº ${numeroTxt(hoja.item.numero)}: ahora ${d.nombre}`); cerrar(); return true;
+        aplicar(anotar(s, hoja.item.id, d.nota ?? '', ahora()), `Nº ${numeroTxt(hoja.item.numero)}: ahora ${d.nombre}`); cerrar(); return true;
       }} />;
     case 'vacio':
-      return <FormVacio conNumero={false} inicial={{ fachadaM: hoja.item.metrosPrevios }} onGuardar={(d) => {
-        aplicar(marcar(sesion, hoja.item.id, { tipo: 'vacio', fachadaM: d.fachadaM, superficieM2: d.superficieM2, refCatastral: d.refCatastral }, ahora()), `Nº ${numeroTxt(hoja.item.numero)}: local vacío`);
+      return <FormVacio conNumero={false} inicial={{ fachadaM: hoja.item.metrosPrevios, nota: notaDe(sesion, hoja.item.id) }} onGuardar={(d) => {
+        const s = marcar(sesion, hoja.item.id, { tipo: 'vacio', fachadaM: d.fachadaM, superficieM2: d.superficieM2, refCatastral: d.refCatastral }, ahora());
+        aplicar(anotar(s, hoja.item.id, d.nota ?? '', ahora()), `Nº ${numeroTxt(hoja.item.numero)}: local vacío`);
         cerrar(); return true;
       }} />;
     case 'corregir': {
       const { item, marca } = hoja;
       return <FormNegocio conNumero conTelefono={false} guardarTxt="Guardar corrección"
-        inicial={{ nombre: marca?.correccion?.nombre ?? item.nombre, numero: marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero, categoria: marca?.correccion?.categoria }}
-        onGuardar={(d) => { aplicar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), `«${d.nombre ?? item.nombre}» corregido`); irA(item.id, d.numero !== undefined ? d.numero : (marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero)); cerrar(); return true; }} />;
+        inicial={{ nombre: marca?.correccion?.nombre ?? item.nombre, numero: marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero, categoria: marca?.correccion?.categoria, nota: notaDe(sesion, item.id) }}
+        onGuardar={(d) => { aplicar(anotar(corregir(sesion, item.id, { nombre: d.nombre, numero: d.numero, categoria: d.categoria }, ahora()), item.id, d.nota ?? '', ahora()), `«${d.nombre ?? item.nombre}» corregido`); irA(item.id, d.numero !== undefined ? d.numero : (marca?.correccion?.numero !== undefined ? marca.correccion.numero : item.numero)); cerrar(); return true; }} />;
     }
+    case 'nota':
+      return <FormNota inicial={notaDe(sesion, hoja.item.id) ?? ''} onGuardar={(nota) => { aplicar(anotar(sesion, hoja.item.id, nota, ahora()), nota.trim() ? 'Nota guardada' : 'Nota borrada'); cerrar(); }} />;
     case 'nuevo-negocio':
     case 'nuevo-vacio': {
       const ed = hoja.nuevo;
@@ -469,6 +487,24 @@ function CampoNumero({ valor, set }: { valor: string; set: (v: string) => void }
   );
 }
 
+function CampoNota({ valor, set }: { valor: string; set: (v: string) => void }) {
+  return (
+    <label className="ap-campo"><span>Nota <small>(opcional, llega a Oficina)</small></span>
+      <textarea className="input" rows={2} maxLength={300} value={valor} onChange={(e) => set(e.target.value)} aria-label="Nota" />
+    </label>
+  );
+}
+
+function FormNota({ inicial, onGuardar }: { inicial: string; onGuardar: (nota: string) => void }) {
+  const [nota, setNota] = useState(inicial);
+  return (
+    <form className="ap-form" onSubmit={(e) => { e.preventDefault(); onGuardar(nota); }}>
+      <CampoNota valor={nota} set={setNota} />
+      <div className="ap-form-pie"><button type="submit" className="btn primario ap-grande"><Check size={18} /> Guardar nota</button></div>
+    </form>
+  );
+}
+
 function FormNegocio({ inicial, conNumero, conTelefono = true, guardarTxt, onGuardar, borrar }: {
   inicial?: Partial<DatosNuevo>; conNumero: boolean; conTelefono?: boolean; guardarTxt: string; onGuardar: (d: Partial<DatosNuevo>) => boolean; borrar?: () => void;
 }) {
@@ -476,13 +512,14 @@ function FormNegocio({ inicial, conNumero, conTelefono = true, guardarTxt, onGua
   const [numero, setNumero] = useState(txtNum(inicial?.numero));
   const [categoria, setCategoria] = useState<Categoria | undefined>(inicial?.categoria);
   const [telefono, setTelefono] = useState(inicial?.telefono ?? '');
+  const [nota, setNota] = useState(inicial?.nota ?? '');
   const [error, setError] = useState('');
   return (
     <form className="ap-form" onSubmit={(e) => {
       e.preventDefault();
       if (!nombre.trim()) { setError('Escriba el nombre del negocio.'); return; }
       const n = leerNum(numero);
-      if (!onGuardar({ nombre, categoria, telefono, ...(conNumero ? { numero: n === undefined ? null : n } : {}) })) setError('Revise los datos.');
+      if (!onGuardar({ nombre, categoria, telefono, nota, ...(conNumero ? { numero: n === undefined ? null : n } : {}) })) setError('Revise los datos.');
     }}>
       {conNumero && <CampoNumero valor={numero} set={setNumero} />}
       <label className="ap-campo"><span>Nombre del negocio</span>
@@ -494,6 +531,7 @@ function FormNegocio({ inicial, conNumero, conTelefono = true, guardarTxt, onGua
           <input className="input" type="tel" inputMode="tel" value={telefono} onChange={(e) => setTelefono(e.target.value)} maxLength={20} aria-label="Móvil o teléfono" />
         </label>
       )}
+      <CampoNota valor={nota} set={setNota} />
       {error && <p className="ap-error" role="alert">{error}</p>}
       <div className="ap-form-pie">
         {borrar && <button type="button" className="btn peligro" onClick={borrar}><Trash2 size={16} /> Borrar</button>}
@@ -508,6 +546,7 @@ function FormVacio({ inicial, conNumero, onGuardar, borrar }: { inicial?: Partia
   const [fachada, setFachada] = useState(txtNum(inicial?.fachadaM));
   const [superficie, setSuperficie] = useState(txtNum(inicial?.superficieM2));
   const [ref, setRef] = useState(inicial?.refCatastral ?? '');
+  const [nota, setNota] = useState(inicial?.nota ?? '');
   const [error, setError] = useState('');
   return (
     <form className="ap-form" onSubmit={(e) => {
@@ -515,7 +554,7 @@ function FormVacio({ inicial, conNumero, onGuardar, borrar }: { inicial?: Partia
       const f = leerNum(fachada); const s = leerNum(superficie);
       if ((fachada && (f === undefined || f <= 0 || f > 500)) || (superficie && (s === undefined || s <= 0 || s > 100000))) { setError('Revise las medidas.'); return; }
       const n = leerNum(numero);
-      if (!onGuardar({ fachadaM: f, superficieM2: s, refCatastral: ref, ...(conNumero ? { numero: n === undefined ? null : n } : {}) })) setError('Revise los datos.');
+      if (!onGuardar({ fachadaM: f, superficieM2: s, refCatastral: ref, nota, ...(conNumero ? { numero: n === undefined ? null : n } : {}) })) setError('Revise los datos.');
     }}>
       {conNumero && <CampoNumero valor={numero} set={setNumero} />}
       <div className="ap-dos">
@@ -529,6 +568,7 @@ function FormVacio({ inicial, conNumero, onGuardar, borrar }: { inicial?: Partia
       <label className="ap-campo"><span>Referencia catastral <small>(opcional)</small></span>
         <input className="input" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} maxLength={24} autoCapitalize="characters" autoComplete="off" aria-label="Referencia catastral" />
       </label>
+      <CampoNota valor={nota} set={setNota} />
       {error && <p className="ap-error" role="alert">{error}</p>}
       <div className="ap-form-pie">
         {borrar && <button type="button" className="btn peligro" onClick={borrar}><Trash2 size={16} /> Borrar</button>}
@@ -579,6 +619,8 @@ function SelectorCategoria({ valor, set }: { valor?: Categoria; set: (c?: Catego
 
 function Oficina({ sesion, aplicar, ahora, restaurar }: { sesion: SesionCalle; aplicar: (s: SesionCalle, t: string) => void; ahora: () => string; restaurar: (s: SesionCalle) => void }) {
   const p = progreso(sesion);
+  const fuente = useFuenteOficina();
+  const pasar = puedePasarCalle(fuente, sesion.campanaId);
   const [error, setError] = useState('');
   const base = `a-pie-de-calle-${sesion.codigo}-${ahora().slice(0, 10)}`;
   const json = () => JSON.stringify(sesion, null, 1);
@@ -605,8 +647,9 @@ function Oficina({ sesion, aplicar, ahora, restaurar }: { sesion: SesionCalle; a
         <div><b>{p.nuevos}</b><span>nuevos</span></div>
       </div>
       <p className="ap-nota">{sesion.exportado ? `Último envío: ${new Date(sesion.exportado).toLocaleString('es-ES')}.` : 'Todavía no se ha enviado.'} Lo anotado está guardado en este móvil hasta que lo envíe; envíelo al terminar cada jornada.</p>
-      {puedeCompartir && <button className="btn primario ap-grande" onClick={() => void compartir()}><Share2 size={18} /> Compartir el archivo</button>}
-      <button className={`btn ${puedeCompartir ? '' : 'primario'} ap-grande`} onClick={() => { descargar(`${base}.json`, json(), 'application/json'); hecho('Archivo descargado'); }}><Download size={18} /> Descargar el archivo</button>
+      {pasar && <PasarAOficina sesion={sesion} alGuardar={() => hecho(`${sesion.codigo} pasado a Oficina`)} />}
+      {puedeCompartir && <button className={`btn ${pasar ? '' : 'primario'} ap-grande`} onClick={() => void compartir()}><Share2 size={18} /> Compartir el archivo</button>}
+      <button className={`btn ${puedeCompartir || pasar ? '' : 'primario'} ap-grande`} onClick={() => { descargar(`${base}.json`, json(), 'application/json'); hecho('Archivo descargado'); }}><Download size={18} /> Descargar el archivo</button>
       <button className="btn" onClick={() => descargar(`${base}.csv`, csvSesion(sesion), 'text/csv;charset=utf-8')}><Download size={16} /> Descargar en CSV (hoja de cálculo)</button>
       <label className="btn ap-archivo"><Upload size={16} /> Restaurar una copia
         <input type="file" accept=".json,application/json" aria-label="Archivo de copia" onChange={async (e) => {

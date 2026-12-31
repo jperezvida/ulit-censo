@@ -24,7 +24,6 @@ export function Shell() {
   const ficha = useFichaLocal();
   const nav = useNavigate();
   const [menu, setMenu] = useState(false);
-  const areas = AREAS.filter((a) => a.to !== '/oficina' || !fuente?.gestionCensos);
   const otros = fuente?.censos?.espacios.filter((e) => e.id !== db.meta.espacioId && tieneCenso(e)) ?? [];
   const admin = fuente?.roles.includes('administrador') ?? false;
   const avisar = (e: unknown) => window.alert(e instanceof Error ? e.message : String(e));
@@ -62,7 +61,7 @@ export function Shell() {
         </div>}
       </div>
       <nav className="espacios" aria-label="Espacios de trabajo">
-        {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} title={txt} className={({isActive})=>`espacio ${isActive?'on':''}`}>
+        {AREAS.map(({to,txt,icono:I}) => <NavLink key={to} to={to} title={txt} className={({isActive})=>`espacio ${isActive?'on':''}`}>
           <I size={16}/><span>{txt}</span>
         </NavLink>)}
       </nav>
@@ -91,7 +90,7 @@ export function Shell() {
     )}
     <main className="contenido"><Outlet /></main>
     <nav className="nav-inferior" aria-label="Espacios">
-      {areas.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>isActive?'on':''}>
+      {AREAS.map(({to,txt,icono:I}) => <NavLink key={to} to={to} className={({isActive})=>isActive?'on':''}>
         <I size={19}/><span>{txt}</span>
       </NavLink>)}
     </nav>

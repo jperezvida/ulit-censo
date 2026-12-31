@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { baseVacia, type BaseDatos } from '../../domain/db';
 import { FuenteOficinaContext } from '../../store/fuenteOficina';
@@ -179,6 +179,34 @@ describe('A pie de calle (móvil, guardado en el dispositivo)', () => {
     expect(await screen.findByRole('button', { name: /Continuar en la calle/ })).toBeTruthy();
     expect(screen.getByText(/2 de \d+ revisados/)).toBeTruthy();
     expect(aplicar).not.toHaveBeenCalled();
+  });
+
+  it('guarda notas, y el cursor no salta mientras se escriben aunque la pantalla se redibuje', async () => {
+    montar('/salida/it1');
+    await screen.findAllByText(/Movistar Villa/, undefined, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: /Empezar en la calle/ }));
+    await screen.findByRole('tablist', { name: 'Acera' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Está: Bar El Olmo' }));
+      fireEvent.click(screen.getByRole('button', { name: /Negocio nuevo/ }));
+      const nota = within(screen.getByRole('dialog', { name: 'Negocio nuevo' })).getByLabelText('Nota');
+      act(() => { vi.advanceTimersByTime(100); });
+      nota.focus();
+      act(() => { vi.advanceTimersByTime(6000); }); // el aviso «está» desaparece y redibuja la pantalla
+      expect(screen.queryByText(/«Bar El Olmo»: está/)).toBeNull();
+      expect(document.activeElement).toBe(nota);
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    } finally { vi.useRealTimers(); }
+    fireEvent.click(screen.getByRole('button', { name: 'Nota de Bar El Olmo' }));
+    fireEvent.change(screen.getByLabelText('Nota'), { target: { value: 'Cierra en enero' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar nota/ }));
+    expect(screen.getByText('Cierra en enero')).toBeTruthy();
+    expect(Object.values(guardada().notas)).toEqual(['Cierra en enero']);
+    // Sin permiso para guardar en Oficina, solo se envía el archivo.
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar a la oficina' }));
+    expect(screen.queryByRole('button', { name: /Pasar IT1 a Oficina/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Descargar el archivo/ })).toBeTruthy();
   });
 
   it('cambia entre aceras y el listado completo, y busca un local en todo el itinerario', async () => {

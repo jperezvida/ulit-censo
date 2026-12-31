@@ -148,7 +148,7 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
   const sinLocal = useMemo(() => filasSinLocal(db, c.id).length, [db, c.id]);
   const callesDelExcel = useMemo(() => (soloLectura ? m.its.filter((it) => ambitoPrecenso(db, it.id).origen === 'observaciones') : []), [soloLectura, db, m]);
   const gestion = useFuenteOficina()?.gestionCensos === true;
-  const terminado = gestion && censoTerminado(c);
+  const terminado = c.tipo !== 'historico-importado' && censoTerminado(c);
   // Con datos reales, el avance es el de Oficina. Un censo anterior ya está hecho y los municipios nuevos tienen sus propios pasos.
   const avance = useMemo(() => (soloLectura && !gestion && c.tipo !== 'historico-importado'
     ? avanceCampana(resumenItinerarios(db, c.id, filasOficina(db, c.id, ix))) : []), [soloLectura, gestion, db, c, ix]);
@@ -239,9 +239,9 @@ function TarjetaCampana({ c, activa, soloLectura, onAbrir }: { c: Campana; activ
               <Route size={14} /> Ver territorio
             </button>
           )}
-          {!gestion && <button className="btn s" onClick={() => onAbrir('/oficina')}>
+          <button className="btn s" onClick={() => onAbrir('/oficina')}>
             {soloLectura ? 'Consultar oficina' : 'Bandeja de oficina'} <ArrowRight size={14} />
-          </button>}
+          </button>
           {(soloLectura || c.tipo === 'historico-importado') && (
             <button className="btn s" onClick={() => onAbrir('/datos')}>
               <FileSpreadsheet size={14} /> {c.tipo === 'historico-importado' ? 'Ver importación' : 'Ver importaciones'}
