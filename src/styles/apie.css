@@ -392,3 +392,8 @@
   .ap-si, .ap-no { min-height: 48px; }
   .ap-lista { padding: 10px; gap: 8px; }
 }
+
+/* Nota escrita en la calle y aviso de itinerario ya entregado. */
+.ap-nota-local { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--azul-borde); background: var(--azul-suave); font-size: 14px; overflow-wrap: anywhere; }
+.ap-entregado { margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px; background: #fff7e6; border: 1px solid #fbd9a0; color: #8a5300; font-size: 14px; }
+.ap-campo textarea.input { height: auto; min-height: 64px; padding-block: 10px; resize: vertical; }

@@ -5,6 +5,8 @@ import {
 } from './consultas';
 import { comprobarAlcance, comprobarEditable, estadoOficina, estaBloqueado, prepararOperacionNegocio, type Alcance } from './bloqueo';
 import { indicePertenencia } from './ambito';
+import { importacionesDeCampana } from './campanaOperativa';
+import { censoDeCalle } from './cicloCenso';
 import { catalogoDeCampana, clasificar } from './clasificacion';
 import { AVISO_SIN_CLASIFICAR, avisosClasificacion } from './avisosClasificacion';
 import { revisionFranquicia } from './franquicias';
@@ -107,13 +109,17 @@ export function filasOficina(db: BaseDatos, campanaId: Id, ix: { obs: IndiceObse
     else if (ref && ambito.has(direccionVigente(l).calleId) && observacionEn(obsL, ref)) candidatos.push({ l, obsL, situacion: 'pendiente-visita' });
   }
   const pertenencia = indicePertenencia(db, campanaId, candidatos.map((c) => c.l));
+  // Un itinerario que ya ha llegado de la calle se ha revisado entero: del censo anterior no le queda nada por visitar.
+  const deCalle = censoDeCalle(db, campanaId);
+  const recorridos = new Set(deCalle ? importacionesDeCampana(db, campanaId).map((i) => i.c1!.itinerario!.id) : []);
 
   const filas: FilaOficina[] = [];
   for (const { l, obsL, obs, situacion } of candidatos) {
     const itinerarioIds = pertenencia.get(l.id) ?? [];
     if (opciones.itinerarioId && !itinerarioIds.includes(opciones.itinerarioId)) continue;
+    if (situacion === 'pendiente-visita' && itinerarioIds.length && itinerarioIds.every((i) => recorridos.has(i))) continue;
     const d = direccionVigente(l);
-    const oc = ocupacionEn(db, l.id, campanaId, ix.ocu);
+    const oc = ocupacionEn(db, l.id, campanaId, ix.ocu) ?? (deCalle && situacion === 'pendiente-visita' && ref ? ocupacionEn(db, l.id, ref, ix.ocu) : undefined);
     const neg = oc?.negocioId ? db.negocios[oc.negocioId] : undefined;
     const cla = neg ? db.clasificaciones[kNC(neg.id, campanaId)] : undefined;
     const ruta = rutaActividad(cla?.actividadId);

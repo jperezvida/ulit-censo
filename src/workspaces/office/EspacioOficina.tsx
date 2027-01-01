@@ -25,7 +25,9 @@ export default function EspacioOficina(props: { municipal?: boolean }) {
 
 function Espacio({ municipal = false }: { municipal?: boolean }) {
   const { db, campana, municipio, prefs } = useContexto();
-  const soloLecturaReal = useFuenteOficina()?.soloLectura === true;
+  const fuente = useFuenteOficina();
+  const soloLecturaReal = fuente?.soloLectura === true;
+  const gestion = fuente?.gestionCensos === true;
   const { itId } = useParams();
   const it = !municipal && itId ? db.itinerarios[itId] : undefined;
   const [params, setParams] = useSearchParams();
@@ -130,7 +132,7 @@ function Espacio({ municipal = false }: { municipal?: boolean }) {
         {soloLecturaReal && (
           <div className="t-info" role="note" style={{ margin: '8px 12px 0' }}><span>
             Vista de consulta: muestra los datos con las correcciones y revisiones ya guardadas, los mismos que el Excel final.
-            {campana.anio === 2026 && <>{' '}Para cambiar algo, usa los pasos de {it ? it.codigo : 'cada itinerario'} en <Link to="/oficina">Oficina</Link>.</>}
+            {campana.anio === 2026 && !campanaCerrada && !gestion && <>{' '}Para cambiar algo, usa los pasos de {it ? it.codigo : 'cada itinerario'} en <Link to="/oficina">Oficina</Link>.</>}
           </span></div>
         )}
 

@@ -6,22 +6,30 @@ import { aplicarCarga } from '../domain/callejeros';
 import { leerOsmMunicipio } from '../domain/fuentesCallejero';
 import { prepararExcelReal, type PreparacionExcelReal } from '../domain/flujoExcelReal';
 import type { DecisionesIncorporacion } from '../domain/incorporacion';
+import type { SesionCalle } from '../domain/aPieDeCalle';
+import { excelDeCalle, motivoNoEntregable } from '../domain/calleAOficina';
 import { CONFIG_TERRITORIAL, territorioComoDato } from '../domain/territorio';
 import type { Id } from '../domain/types';
 import { ConflictoRemoto, diferencia, partir } from './almacenSupabase';
 import { leerEspacioPaginado } from './lecturaPaginada';
 
 /**
- * Municipios y censos nuevos (migración 0023). Cada municipio es un espacio propio del servidor. Medina no pasa
- * por aquí: conserva sus operaciones específicas.
+ * Municipios y censos nuevos (migración 0023) y cierre del ciclo (0024). Cada municipio es un espacio propio del
+ * servidor. Medina 2026 conserva sus operaciones específicas de Excel y de revisión.
  */
 export const REGLAS_CENSOS = 23;
+export const REGLAS_CIERRE = 24;
 
 export interface EspacioCenso { id: string; nombre: string; version: number; rol: string; personaId: Id; gestionCensos: boolean }
-export interface CapacidadCensos { puedeCrear: boolean; espacios: EspacioCenso[] }
+export interface CapacidadCensos {
+  puedeCrear: boolean;
+  espacios: EspacioCenso[];
+  /** El servidor tiene la 0024: Medina también termina y empieza censos, y un censo terminado se puede reabrir. */
+  cierre?: boolean;
+}
 /** Un municipio nuevo se puede abrir desde que tiene su primer censo. Con versión 1 solo consta el alta: quedó a medias. */
 export const tieneCenso = (e: Pick<EspacioCenso, 'version' | 'gestionCensos'>) => !e.gestionCensos || e.version > 1;
-export type OperacionCenso = 'alta' | 'censo' | 'excel' | 'terminar';
+export type OperacionCenso = 'alta' | 'censo' | 'excel' | 'terminar' | 'reabrir';
 
 /** Municipios con callejero incluido en la aplicación. */
 export const MUNICIPIOS_DISPONIBLES = [{
@@ -44,7 +52,7 @@ export async function consultarCensos(cliente: SupabaseClient): Promise<Capacida
   const { data, error } = await cliente.rpc('ulit_censo_capacidad_censos');
   const x = data as (CapacidadCensos & { reglas?: number }) | null;
   if (error || !x || (x.reglas ?? 0) < REGLAS_CENSOS || !Array.isArray(x.espacios)) return null;
-  return { puedeCrear: x.puedeCrear === true, espacios: x.espacios };
+  return { puedeCrear: x.puedeCrear === true, espacios: x.espacios, cierre: (x.reglas ?? 0) >= REGLAS_CIERRE };
 }
 
 /** Envía SOLO la diferencia entre dos estados, por partes, y la aplica en una única transacción. */
@@ -134,6 +142,18 @@ export async function prepararExceles(db: BaseDatos, campanaId: Id, personaId: I
     pasos.push(paso);
   }
   return pasos;
+}
+
+/** Comprueba en memoria lo anotado en la calle: se convierte en su Excel y pasa por las mismas reglas que los demás. */
+export async function prepararCalle(db: BaseDatos, personaId: Id, sesion: SesionCalle): Promise<PasoExcel> {
+  const motivo = motivoNoEntregable(db, sesion);
+  if (motivo) throw new Error(motivo);
+  const { nombre, hoja, exclusiones } = excelDeCalle(db, sesion, personaId);
+  const { escribirXlsx } = await import('../domain/xlsx/escribir');
+  const [paso] = await prepararExceles(db, sesion.campanaId, personaId,
+    [{ nombre, bytes: await escribirXlsx([hoja]), codigo: db.itinerarios[sesion.itinerarioId].codigo, exclusiones }]);
+  if (paso.error) throw new Error(paso.error);
+  return paso;
 }
 
 export const anadirPersona = (cliente: SupabaseClient, espacioId: string, version: number, d: { correo: string; nombre: string; rol: string }) =>

@@ -32,15 +32,24 @@ export function resumenCierre(db: BaseDatos, campanaId: Id): ResumenCierre {
   return { itinerarios: itinerariosDe(db, campanaId).length, filas: registros.length, conLocal: registros.length - sinLocal.length, sinLocal };
 }
 
+/** ¿Es la continuación de un censo hecho aquí? Entonces sus datos llegan de la calle, no de Excel ya hechos. */
+export function censoDeCalle(db: BaseDatos, campanaId: Id): boolean {
+  const c = db.campanas[campanaId];
+  const ref = db.campanas[c?.campanaReferenciaId ?? ''];
+  return !!c && claseCampana(c) === 'operativa' && !!ref && claseCampana(ref) === 'operativa';
+}
+
 export function motivoNoTerminable(db: BaseDatos, campanaId: Id): string | null {
   const c = db.campanas[campanaId];
   if (!c) return 'Elija el censo.';
   if (claseCampana(c) !== 'operativa') return 'Un censo histórico importado ya está terminado.';
   if (censoTerminado(c)) return `«${c.nombre}» ya está terminado.`;
   const conExcel = new Set(importacionesDeCampana(db, campanaId).map((i) => i.c1!.itinerario!.id));
-  if (!conExcel.size) return 'Suba antes los Excel de los itinerarios.';
+  const deCalle = censoDeCalle(db, campanaId);
+  if (!conExcel.size) return deCalle ? 'Pasa antes a Oficina lo anotado en la calle.' : 'Suba antes los Excel de los itinerarios.';
   const vacios = itinerariosDe(db, campanaId).filter((i) => !conExcel.has(i.id)).map((i) => i.codigo);
-  return vacios.length ? `Faltan los Excel de ${vacios.join(', ')}.` : null;
+  if (!vacios.length) return null;
+  return deCalle ? `Falta pasar a Oficina ${vacios.join(', ')}.` : `Faltan los Excel de ${vacios.join(', ')}.`;
 }
 
 /** Cierra el censo: todas sus fases quedan terminadas y ya sirve de referencia. */
@@ -51,6 +60,18 @@ export function terminarCenso(db: BaseDatos, campanaId: Id): BaseDatos {
   return { ...db, campanas: { ...db.campanas, [campanaId]: {
     ...c, periodo: { ...c.periodo, fin: c.periodo.fin ?? `${c.anio}-12-31` },
     estados: { planificacion: 'terminado', campo: 'terminado', revision: 'terminado', validacion: 'terminado' },
+  } } };
+}
+
+/** Vuelve a abrir un censo terminado, con su motivo. No borra nada ni cambia el censo del año siguiente. */
+export function reabrirCenso(db: BaseDatos, campanaId: Id, motivo: string, o: { porId: Id; ahora?: string }): BaseDatos {
+  const c = db.campanas[campanaId];
+  const texto = motivo.replace(/\s+/g, ' ').trim();
+  if (!c || claseCampana(c) !== 'operativa' || !censoTerminado(c)) throw new ErrorDominio('regla', 'Ese censo no está terminado.');
+  if (texto.length < 5 || texto.length > 300) throw new ErrorDominio('regla', 'Escribe por qué se reabre (entre 5 y 300 letras).');
+  return { ...db, campanas: { ...db.campanas, [campanaId]: {
+    ...c, estados: { ...c.estados, revision: 'en-curso', validacion: 'pendiente' },
+    reaperturas: [...(c.reaperturas ?? []), { porId: o.porId, fecha: o.ahora ?? new Date().toISOString(), motivo: texto }],
   } } };
 }
 

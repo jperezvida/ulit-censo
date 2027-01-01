@@ -231,6 +231,8 @@ export interface Campana {
   creada?: { porId: Id; fecha: string };
   /** G5 · Resoluciones del estado de locales con observaciones contradictorias en esta campaña. */
   resolucionesEstado?: ResolucionEstado[];
+  /** Censo terminado que se volvió a abrir: quién, cuándo y por qué (solo se añade). */
+  reaperturas?: { porId: Id; fecha: string; motivo: string }[];
 }
 
 export interface Itinerario {

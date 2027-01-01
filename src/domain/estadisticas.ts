@@ -4,9 +4,10 @@ import { direccionVigente, indiceObservaciones, indiceOcupaciones, observacionEn
 import { grupoActividad } from './taxonomy';
 import type { Campana, Id } from './types';
 
-/** Calles con observaciones en una campaña (para censos importados sin ámbito declarado). */
-export function ambitoEfectivo(c: Campana): Set<Id> {
-  return new Set(c.ambitoCalleIds);
+/** Calles de una campaña: las declaradas o, si llegó por Excel sin declararlas, aquellas donde hay registros. */
+export function ambitoEfectivo(db: BaseDatos, c: Campana): Set<Id> {
+  if (c.ambitoCalleIds.length) return new Set(c.ambitoCalleIds);
+  return new Set(Object.values(db.observaciones).filter((o) => o.campanaId === c.id && o.calleId).map((o) => o.calleId));
 }
 
 export interface ResumenCampana {
@@ -67,8 +68,8 @@ export interface Comparacion {
 export function compararCampanas(db: BaseDatos, anteriorId: Id, posteriorId: Id): Comparacion {
   const A = db.campanas[anteriorId];
   const B = db.campanas[posteriorId];
-  const ambA = ambitoEfectivo(A);
-  const ambB = ambitoEfectivo(B);
+  const ambA = ambitoEfectivo(db, A);
+  const ambB = ambitoEfectivo(db, B);
   const comparables = [...ambB].filter((id) => ambA.has(id));
   const ampliacion = [...ambB].filter((id) => !ambA.has(id));
   const setComp = new Set(comparables);

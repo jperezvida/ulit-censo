@@ -1,32 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, CheckCircle2, FileSpreadsheet, Footprints, MapPinned, Plus, UserPlus } from 'lucide-react';
-import { useContexto } from '../../store/contexto';
+import { useContexto, useIndices } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
-import { clienteServidor } from '../../store/clienteSupabase';
-import { leerCensoReal } from '../../store/importacionExcelReal';
 import {
   anadirPersona, crearMunicipioConCenso, espacioDeMunicipio, guardarCensos, MUNICIPIOS_DISPONIBLES, prepararExceles, tieneCenso, type ExcelElegido, type PasoExcel,
 } from '../../store/censosReal';
 import { importacionesDeCampana, itinerariosDe } from '../../domain/campanaOperativa';
 import { censoTerminado, claseCampana } from '../../domain/municipios';
-import { abrirCensoSiguiente, motivoNoTerminable, resumenCierre, terminarCenso } from '../../domain/cicloCenso';
+import { itinerarioEnOficina } from '../../domain/calleAOficina';
+import { abrirCensoSiguiente, censoDeCalle, motivoNoTerminable, reabrirCenso, resumenCierre, terminarCenso } from '../../domain/cicloCenso';
+import { avanceCampana, filasOficina, resumenItinerarios } from '../../domain/oficina';
 import { codigoItinerarioExcel } from '../../domain/flujoExcelReal';
 import { exclusionesDeCopias } from '../../domain/incorporacion';
 import { LIMITES_XLSX } from '../../domain/xlsx/lector';
 import { leerBytes } from '../espacios/leerArchivo';
+import { SubirDeLaCalle } from '../salida/PasarAOficina';
+import { cliente, Fallo, texto, useOperacion } from './operacionCenso';
 import { Modal, fmt } from '../../components/ui';
+import '../../styles/territorio.css';
 import '../../styles/incorporacion.css';
-
-const texto = (e: unknown) => {
-  const t = e instanceof Error ? e.message : String(e);
-  return /failed to fetch|networkerror|load failed/i.test(t) ? 'Se ha cortado la conexión. Inténtalo de nuevo.' : t;
-};
-const cliente = () => {
-  const c = clienteServidor();
-  if (!c) throw new Error('No hay conexión con el servidor.');
-  return c;
-};
 
 /** Botón «Añadir municipio»: solo si el servidor lo admite, la cuenta administra y queda alguno por añadir. */
 export function AnadirMunicipio() {
@@ -76,50 +69,50 @@ function NuevoMunicipio({ libres, onCerrar }: { libres: (typeof MUNICIPIOS_DISPO
   );
 }
 
-/** Pasos del censo activo en un municipio nuevo: subir → terminar → empezar el siguiente → salir a la calle. */
+/** Pasos del censo activo: subir → terminar → empezar el siguiente → salir a la calle → pasar a Oficina → terminar. */
 export function PasosCenso() {
   const { db, campana, campanas, municipio } = useContexto();
   const fuente = useFuenteOficina();
-  if (!fuente?.gestionCensos || !campana || claseCampana(campana) !== 'operativa') return null;
-  const puede = fuente.roles.some((r) => r === 'administrador' || r === 'coordinador');
+  // Medina tiene los mismos pasos desde la migración 0024; los Excel de 2026 siguen subiéndose en «Datos».
+  if (!fuente || !(fuente.gestionCensos || fuente.censos?.cierre) || !campana || claseCampana(campana) !== 'operativa') return null;
+  const admin = fuente.roles.includes('administrador');
+  const puede = admin || fuente.roles.includes('coordinador');
   const terminado = censoTerminado(campana);
   const siguiente = campanas.find((c) => c.campanaReferenciaId === campana.id);
-  const continuacion = !!campana.campanaReferenciaId;
+  const deCalle = censoDeCalle(db, campana.id);
   return (
     <section className="tarjeta pasos-censo" aria-label={`Pasos del ${campana.nombre}`}>
       <div className="fila"><MapPinned size={18} /><h2 className="esp">{campana.nombre}</h2>
-        <span className={`chip ${terminado ? 'ok' : 'azul'}`}>{terminado ? 'Terminado' : continuacion ? 'Trabajo de campo' : 'Subiendo datos'}</span></div>
-      {terminado ? (siguiente
+        <span className={`chip ${terminado ? 'ok' : 'azul'}`}>{terminado ? 'Terminado' : deCalle ? 'Trabajo de campo' : fuente.gestionCensos ? 'Subiendo datos' : 'En curso'}</span></div>
+      {terminado ? <>{siguiente
         ? <p className="fila">Ya está abierto el {siguiente.nombre}. <button className="btn s" onClick={() => fuente.elegirCampana?.(siguiente.id)}>Abrir {siguiente.nombre}</button></p>
-        : <EmpezarSiguiente puede={puede} />)
-        : continuacion ? (
-          <div className="col" style={{ gap: 10 }}>
-            <p style={{ margin: 0 }}>{itinerariosDe(db, campana.id).length} itinerarios listos, con los locales de {db.campanas[campana.campanaReferenciaId!]?.anio} como punto de partida.</p>
-            <div><Link className="btn primario" to="/salida"><Footprints size={16} /> Salir a la calle</Link></div>
-            <p className="muted" style={{ margin: 0 }}>Lo que anotes en la calle se guarda en el móvil y se descarga como archivo (también en CSV, que se abre con Excel). Todavía no se puede pasar a Oficina.</p>
-          </div>)
-          : puede ? <><SubirExceles /><TerminarCenso /></> : <p className="muted">La coordinación está subiendo los Excel de {municipio.nombre}.</p>}
-      {fuente.roles.includes('administrador') && <Equipo />}
+        : <EmpezarSiguiente puede={puede} />}{admin && fuente.censos?.cierre && <ReabrirCenso />}</>
+        : deCalle ? <DeLaCalle puede={puede} />
+          : !fuente.gestionCensos ? (puede ? <TerminarCenso /> : <p className="muted">La coordinación lo dará por terminado cuando acabe la revisión.</p>)
+            : puede ? <><SubirExceles /><TerminarCenso paso={2} /></> : <p className="muted">La coordinación está subiendo los Excel de {municipio.nombre}.</p>}
+      {admin && fuente.gestionCensos && <Equipo />}
     </section>
   );
 }
 
-/** Operación con lectura fresca del servidor: nunca parte de lo que hay en pantalla. */
-function useOperacion() {
-  const fuente = useFuenteOficina()!;
-  const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState('');
-  const hacer = async (fn: (c: ReturnType<typeof cliente>, fresco: Awaited<ReturnType<typeof leerCensoReal>>) => Promise<void>) => {
-    setOcupado(true); setError('');
-    try {
-      const c = cliente();
-      await fn(c, await leerCensoReal(c, fuente.db.meta.espacioId!));
-      return true;
-    } catch (e) { setError(texto(e)); return false; } finally { setOcupado(false); }
-  };
-  return { fuente, ocupado, error, hacer };
+/** Censo que se hace en la calle: qué itinerarios faltan por llegar a Oficina y, cuando están todos, terminarlo. */
+function DeLaCalle({ puede }: { puede: boolean }) {
+  const { db, campana } = useContexto();
+  const its = itinerariosDe(db, campana!.id);
+  const entregados = its.filter((i) => itinerarioEnOficina(db, campana!.id, i.id));
+  const lista = (xs: typeof its) => xs.map((i) => i.codigo).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).join(', ');
+  return <>
+    <div className="col" style={{ gap: 10 }}>
+      <p style={{ margin: 0 }}>{its.length} itinerarios, con los locales de {db.campanas[campana!.campanaReferenciaId!]?.anio} como punto de partida. <b>En Oficina: {entregados.length} de {its.length}</b>{entregados.length ? ` (${lista(entregados)})` : ''}.</p>
+      {(!its.length || entregados.length < its.length) && <><div><Link className="btn primario" to="/salida"><Footprints size={16} /> Salir a la calle</Link></div>
+      <p className="muted" style={{ margin: 0 }}>{puede
+        ? 'Al acabar un itinerario, pásalo a Oficina desde el propio móvil (botón de enviar). Si lo ha hecho otra persona, sube aquí el archivo que te mande.'
+        : 'Al acabar un itinerario, envía el archivo a la coordinación desde el propio móvil (botón de enviar).'}</p>
+      {puede && <SubirDeLaCalle />}</>}
+    </div>
+    {puede && <TerminarCenso />}
+  </>;
 }
-const Fallo = ({ error }: { error: string }) => (error ? <div className="t-info error" role="alert"><AlertTriangle size={15} />{error}</div> : null);
 
 function SubirExceles() {
   const { db, campana } = useContexto();
@@ -201,12 +194,17 @@ function SubirExceles() {
   );
 }
 
-function TerminarCenso() {
+function TerminarCenso({ paso }: { paso?: number }) {
   const { db, campana } = useContexto();
   const { fuente, ocupado, error, hacer } = useOperacion();
   const [seguro, setSeguro] = useState(false);
   const motivo = motivoNoTerminable(db, campana!.id);
   const r = resumenCierre(db, campana!.id);
+  const ix = useIndices();
+  const enCola = (fuente.estadoColaCategoriaIT1?.pendientes.length ?? 0) + (fuente.estadoColaFranquiciaIT1?.pendientes.length ?? 0);
+  // Las mismas cifras que Oficina. Solo avisa: la revisión puede darse por buena sin estar completa.
+  const porRevisar = useMemo(() => (fuente.gestionCensos ? [] : avanceCampana(resumenItinerarios(db, campana!.id, filasOficina(db, campana!.id, ix))))
+    .filter((p) => p.fase !== 'campo' && p.c.pendientes > 0), [fuente.gestionCensos, db, campana, ix]);
   const terminar = async () => {
     const ok = await hacer(async (c, fresco) => {
       await guardarCensos(c, fresco.info.espacioId, 'terminar', fresco.db, terminarCenso(fresco.db, campana!.id), fresco.info.version);
@@ -215,16 +213,44 @@ function TerminarCenso() {
   };
   return (
     <div className="col paso-censo" style={{ gap: 12 }}>
-      <h3><b>2</b> Da el censo por terminado</h3>
+      <h3>{paso && <b>{paso}</b>}Da el censo por terminado</h3>
       {motivo ? <p className="muted" style={{ margin: 0 }}>{motivo}</p> : <>
         <p style={{ margin: 0 }}>{r.itinerarios} itinerarios y {fmt(r.filas)} filas. {fmt(r.conLocal)} saldrán en la lista de calle del año siguiente.</p>
         {r.sinLocal.length > 0 && <details className="t-info aviso"><summary>{fmt(r.sinLocal.length)} filas no saldrán en esa lista</summary>
           <ul>{r.sinLocal.map((x) => <li key={x.registroId}>{x.itinerario} · fila {x.fila}: {x.motivo}</li>)}</ul></details>}
-        <label className="fila"><input type="checkbox" checked={seguro} onChange={(e) => setSeguro(e.target.checked)} /> Están todos los itinerarios. Después no se podrán subir más Excel a este censo.</label>
+        {porRevisar.length > 0 && <div className="t-info aviso" role="note"><AlertTriangle size={15} /><span>Queda trabajo de Oficina en {campana!.anio}: {porRevisar.map((p) => `${p.titulo.toLowerCase()}, ${fmt(p.c.pendientes)}`).join(' · ')}. Al terminarlo ya no se podrá revisar.</span></div>}
+        {enCola > 0 && <p className="muted" style={{ margin: 0 }}>Espera: hay {enCola} decisiones de Oficina guardándose.</p>}
+        <label className="fila"><input type="checkbox" checked={seguro} onChange={(e) => setSeguro(e.target.checked)} /> {fuente.censos?.cierre
+          ? `Están todos los itinerarios. Los datos de ${campana!.anio} quedarán cerrados; solo administración podrá reabrirlos.`
+          : 'Están todos los itinerarios. Después no se podrán subir más Excel a este censo.'}</label>
         <Fallo error={error} />
-        <div><button className="btn primario" disabled={!seguro || ocupado} onClick={() => void terminar()}>{ocupado ? 'Guardando…' : `Terminar censo ${campana!.anio}`}</button></div>
+        <div><button className="btn primario" disabled={!seguro || ocupado || enCola > 0} onClick={() => void terminar()}>{ocupado ? 'Guardando…' : `Terminar censo ${campana!.anio}`}</button></div>
       </>}
     </div>
+  );
+}
+
+function ReabrirCenso() {
+  const { campana } = useContexto();
+  const { fuente, ocupado, error, hacer } = useOperacion();
+  const [motivo, setMotivo] = useState('');
+  const reabrir = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await hacer(async (c, fresco) => {
+      await guardarCensos(c, fresco.info.espacioId, 'reabrir', fresco.db, reabrirCenso(fresco.db, campana!.id, motivo, { porId: fuente.personaId }), fresco.info.version);
+    });
+    if (ok) await fuente.recargarReal?.();
+  };
+  return (
+    <details className="paso-censo"><summary>Reabrir el censo {campana!.anio} para corregirlo</summary>
+      <form className="col" style={{ gap: 10, marginTop: 10 }} onSubmit={(e) => void reabrir(e)}>
+        <p className="muted" style={{ margin: 0 }}>No se borra nada. Queda anotado quién lo reabre, cuándo y por qué. Cuando acabes, vuelve a darlo por terminado.</p>
+        <div className="campo"><label htmlFor="rc-motivo">Motivo</label>
+          <input id="rc-motivo" className="input" required minLength={5} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div>
+        <Fallo error={error} />
+        <div><button className="btn" disabled={ocupado}>{ocupado ? 'Reabriendo…' : `Reabrir censo ${campana!.anio}`}</button></div>
+      </form>
+    </details>
   );
 }
 

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import '../../styles/precenso.css';
 import { ArrowLeft, Footprints, Info, Route as IconoRuta } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
+import { vigenteDe } from '../../store/FuenteVigente';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { itinerariosDe } from '../../domain/consultas';
 import { ambitoPrecenso } from '../../domain/precenso';
@@ -33,7 +34,7 @@ export default function SalidaPage() {
   if (it && it.campanaId === campana.id) {
     return (
       <div className="pagina salida-app">
-        <PrepararSalida key={it.id} db={db} campanaId={campana.id} itinerarioId={it.id}
+        <PrepararSalida key={it.id} db={soloLectura ? vigenteDe(db) : db} campanaId={campana.id} itinerarioId={it.id}
           enCalle={(p) => <EmpezarEnCalle precenso={p} campana={campana.nombre} ruta={`/salida/${it.id}/calle`} />}
           volver={<Link to="/salida" className="btn s"><ArrowLeft size={14} /> Todos los itinerarios</Link>} />
       </div>

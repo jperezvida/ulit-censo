@@ -6,7 +6,7 @@ import { AlertTriangle, Download, MapPinned, Printer } from 'lucide-react';
 import { useContexto } from '../../store/contexto';
 import { useFuenteOficina } from '../../store/fuenteOficina';
 import { vigenteDe } from '../../store/FuenteVigente';
-import { compararCampanas, resumenCampana } from '../../domain/estadisticas';
+import { ambitoEfectivo, compararCampanas, resumenCampana } from '../../domain/estadisticas';
 import { coberturaCalle, esCompletada, itinerariosDe } from '../../domain/consultas';
 import { claseCampana } from '../../domain/municipios';
 import { ambitoPrecenso } from '../../domain/precenso';
@@ -56,9 +56,10 @@ function Evolucion() {
     () =>
       campanas.map((c, i) => {
         const prev = campanas[i - 1];
-        const ambPrev = new Set(prev?.ambitoCalleIds ?? []);
-        const comun = new Set(c.ambitoCalleIds.filter((id) => !prev || ambPrev.has(id)));
-        const ampl = new Set(c.ambitoCalleIds.filter((id) => prev && !ambPrev.has(id)));
+        const ambPrev = prev ? ambitoEfectivo(db, prev) : new Set<Id>();
+        const amb = [...ambitoEfectivo(db, c)];
+        const comun = new Set(amb.filter((id) => !prev || ambPrev.has(id)));
+        const ampl = new Set(amb.filter((id) => prev && !ambPrev.has(id)));
         const rC = resumenCampana(db, c.id, comun);
         const rA = resumenCampana(db, c.id, ampl);
         const cob = c.ambitoCalleIds.length ? c.ambitoCalleIds.filter((id) => esCompletada(coberturaCalle(db, c.id, id).estado)).length / c.ambitoCalleIds.length : 0;
@@ -96,7 +97,7 @@ function Evolucion() {
       )}
       {enCursoB && (
         <div className="t-info aviso an-ancho" style={{ margin: 0 }}>
-          <AlertTriangle size={15} /> {B!.nombre} está en curso: el campo cubre el {Math.round(cobB * 100)} % de las calles del ámbito. Los locales aún no visitados aparecen como «no observados» (indeterminados), nunca como cierres.
+          <AlertTriangle size={15} /> {B!.nombre} está en curso{cobB > 0 ? `: el campo cubre el ${Math.round(cobB * 100)} % de las calles del ámbito` : ''}. Los locales aún no visitados aparecen como «no observados» (indeterminados), nunca como cierres.
         </div>
       )}
       {cmp && (

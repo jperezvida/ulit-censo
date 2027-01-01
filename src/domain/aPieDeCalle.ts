@@ -19,6 +19,8 @@ export interface ItemCalle {
   calleId: Id;
   lado: Lado;
   numero: number | null;
+  /** «B» en el portal «6B». */
+  sufijo?: string;
   nombre: string;
   categoria?: string;
   marca?: string;
@@ -73,6 +75,8 @@ export interface SesionCalle {
   marcas: Record<string, Marca>;
   nuevos: Nuevo[];
   callesTerminadas: Id[];
+  /** Notas de la lista, por negocio. Aparte de las marcas, para que cambiar una marca no las borre. */
+  notas?: Record<string, string>;
   /** Última vez que se envió o descargó el archivo para la oficina. */
   exportado?: string;
 }
@@ -87,7 +91,7 @@ export function crearSesion(p: Precenso, campana: string, ahora: string): Sesion
     creado: ahora, actualizado: ahora,
     calles: p.ambito.calles.map((c, i) => ({ calleId: c.calleId, nombre: c.nombre, acera: c.acera, orden: i + 1 })),
     items: p.partidas.map((x) => ({
-      id: x.id, calleId: x.calleId, lado: x.lado, numero: x.numero, nombre: x.nombre,
+      id: x.id, calleId: x.calleId, lado: x.lado, numero: x.numero, ...(x.sufijo ? { sufijo: x.sufijo } : {}), nombre: x.nombre,
       ...(x.categoria ? { categoria: x.categoria } : {}),
       ...(x.marca ? { marca: x.marca } : {}),
       ...(x.telefono ? { telefono: x.telefono } : {}),
@@ -159,6 +163,14 @@ export function marcar(s: SesionCalle, itemId: string, r: Resultado, ahora: stri
   return tocar(s, ahora, { marcas: { ...s.marcas, [itemId]: { resultado, ...(correccion ? { correccion } : {}), ...(previa?.nota ? { nota: previa.nota } : {}), fecha: ahora } } });
 }
 
+export const notaDe = (s: SesionCalle, itemId: string): string | undefined => s.notas?.[itemId] ?? s.marcas[itemId]?.nota;
+
+/** Guarda (o borra, si queda vacía) la nota de un negocio de la lista, esté o no revisado. */
+export function anotar(s: SesionCalle, itemId: string, nota: string, ahora: string): SesionCalle {
+  if (!s.items.some((x) => x.id === itemId) || (notaDe(s, itemId) ?? '') === (texto(nota, 300) ?? '')) return s;
+  return tocar(s, ahora, { notas: { ...s.notas, [itemId]: texto(nota, 300) ?? '' } });
+}
+
 /** Vuelve a dejar un negocio como pendiente. */
 export function desmarcar(s: SesionCalle, itemId: string, ahora: string): SesionCalle {
   if (!s.marcas[itemId]) return s;
@@ -178,7 +190,7 @@ export function corregir(s: SesionCalle, itemId: string, c: Correccion, ahora: s
     ...(numero !== undefined && numero !== it.numero ? { numero } : {}),
     ...(categoria ? { categoria } : {}),
   };
-  const n = texto(nota, 300);
+  const n = texto(nota, 300) ?? s.marcas[itemId]?.nota;
   const vacia = Object.keys(correccion).length === 0;
   return tocar(s, ahora, { marcas: { ...s.marcas, [itemId]: { resultado: { tipo: 'esta' }, ...(vacia ? {} : { correccion }), ...(n ? { nota: n } : {}), fecha: ahora } } });
 }
@@ -383,12 +395,12 @@ export function csvSesion(s: SesionCalle): string {
     const r = m?.resultado;
     const numero = m?.correccion?.numero !== undefined ? m.correccion.numero : x.numero;
     filas.push([
-      calles.get(x.calleId), lado(ladoDe(numero)), textoNumero({ numero }), 'Profase', x.nombre, r ? RESULTADO_TXT[r.tipo] : 'Sin revisar',
+      calles.get(x.calleId), lado(ladoDe(numero)), textoNumero({ numero, sufijo: m?.correccion?.numero !== undefined ? undefined : x.sufijo }), 'Profase', x.nombre, r ? RESULTADO_TXT[r.tipo] : 'Sin revisar',
       r?.tipo === 'otro' ? r.nombre : r?.tipo === 'esta' ? (m?.correccion?.nombre ?? x.nombre) : '',
       r?.tipo === 'otro' ? r.categoria?.nombre : r?.tipo === 'esta' ? (m?.correccion?.categoria?.nombre ?? x.categoria) : '',
       r?.tipo === 'otro' ? r.telefono : '',
       r?.tipo === 'vacio' ? r.fachadaM : undefined, r?.tipo === 'vacio' ? r.superficieM2 : undefined, r?.tipo === 'vacio' ? r.refCatastral : '',
-      m?.nota, m?.fecha,
+      notaDe(s, x.id), m?.fecha,
     ]);
   }
   for (const n of s.nuevos) {
@@ -410,6 +422,7 @@ export function leerSesion(textoArchivo: string, esperado?: { campanaId: Id; iti
     return { ok: false, error: 'Al archivo le faltan datos.' };
   }
   if (esperado && (s.campanaId !== esperado.campanaId || s.itinerarioId !== esperado.itinerarioId)) return { ok: false, error: 'El archivo es de otra campaña o de otro itinerario.' };
+  if (s.notas !== undefined && (typeof s.notas !== 'object' || !s.notas || Object.values(s.notas).some((n) => typeof n !== 'string'))) return { ok: false, error: 'Al archivo le faltan datos.' };
   if (s.items.length > 20000 || s.nuevos.length > 20000) return { ok: false, error: 'El archivo es demasiado grande.' };
   return { ok: true, sesion: { ...(s as SesionCalle), callesTerminadas: Array.isArray(s.callesTerminadas) ? s.callesTerminadas : [] } };
 }
